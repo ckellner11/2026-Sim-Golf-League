@@ -89,7 +89,7 @@ window.LiveScoring=(()=>{
   if(scores.some(r=>!Number.isInteger(r.gross)||r.gross<1||r.gross>30)){notice.textContent='Enter a whole-number gross score from 1 to 30 for every player.';return;}
   saving=true;dialog.querySelectorAll('button,input').forEach(el=>el.disabled=true);notice.textContent='Saving to Google Sheets…';
   try{const result=await request({action:'saveHole',session:session.session,match:active.id,hole,scores});
-   result.scores.forEach(s=>{data.Rounds.find(r=>r.match===active.id&&r.player===s.player)['h'+hole]=s.gross;});model=League.calculate(data);active=model.results.find(p=>p.id===active.id);dirty=false;const savedHole=hole;if(hole<9)hole++;draw();dialog.querySelector('.live-save-status').textContent='Saved hole '+courseHoleLabel(active.match.week,savedHole)+' to Google Sheets.';render();
+   result.scores.forEach(s=>{data.Rounds.find(r=>r.match===active.id&&r.player===s.player)['h'+hole]=s.gross;});model=competitionModel(data);active=model.results.find(p=>p.id===active.id);dirty=false;const savedHole=hole;if(hole<9)hole++;draw();dialog.querySelector('.live-save-status').textContent='Saved hole '+courseHoleLabel(active.match.week,savedHole)+' to Google Sheets.';render();
   }catch(e){notice.textContent='Not saved / not confirmed: '+e.message;notice.classList.add('live-error');dialog.querySelectorAll('button,input').forEach(el=>el.disabled=false);}
   finally{saving=false;}
  }

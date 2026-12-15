@@ -431,3 +431,5 @@ html:not([data-text-size="standard"]) .mobile-scorecard table{table-layout:auto}
 
 .upcoming-handicap{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
 .upcoming-handicap h4{margin-top:0}.upcoming-handicap p{overflow-wrap:anywhere}
+
+.schedule-win{display:inline-block;background:var(--win-bg);color:var(--ink);padding:3px 7px;border-radius:5px;border:1px solid var(--win-line)}

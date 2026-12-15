@@ -31,7 +31,7 @@ function handicaps(d){
   applyOverrides(0);
   for(const w of weeks){
    const rr=own.filter(h=>+h.season!==2025&&+h.week===+w.week).sort((a,b)=>String(a.id).localeCompare(String(b.id)));
-   for(const h of rr){const adjusted=number(h.raw)-number(h.difficulty)+number(h.teeAdjustment);if(!Number.isFinite(adjusted))continue;window.push({...h,adjusted});window=window.slice(-7);const calc=index(window.map(x=>x.adjusted));const rawTarget=handicapTarget(calc,zero),plusEnabled=yes(c.allowPlusHandicaps)&&+w.week>=Number(c.plusHandicapsFromWeek||1),target=rawTarget===null?null:plusEnabled?rawTarget:Math.max(0,rawTarget);
+   for(const h of rr){const adjusted=number(h.raw)-number(h.difficulty)+number(h.teeAdjustment);if(!Number.isFinite(adjusted))continue;window.push({...h,adjusted});window=window.slice(-7);const calc=index(window.map(x=>x.adjusted));const rawTarget=handicapTarget(calc,+w.week>=5?0:zero),plusEnabled=yes(c.allowPlusHandicaps)&&+w.week>=Number(c.plusHandicapsFromWeek||1),target=rawTarget===null?null:plusEnabled?rawTarget:Math.max(0,rawTarget);
     const frozen=+h.week>10&&!yes(c.resumePlayoffUpdates);const before=current,riseLimit=+w.week>=Number(c.twoStrokeFromWeek||Infinity)?2:1;
     if(approved&&hasInitial&&target!==null&&!frozen)current=plusEnabled?Math.min(before+riseLimit,Math.max(before-2,target)):Math.max(0,Math.min(before+riseLimit,Math.max(before-2,target)));
     steps.push({type:'round',id:h.id,week:+h.week,raw:+h.raw,difficulty:+h.difficulty,adjusted,...calc,target,before,after:current,frozen,reason:calc.held?'Starting handicap held until three eligible rounds':undefined,revision:+h.revision});
@@ -40,13 +40,19 @@ function handicaps(d){
   // Overrides are explicit current adjustments, including ones entered before a future week.
   applyOverrides(Math.max(0,...weeks.map(w=>+w.week)));
   const calc=index(window.map(x=>x.adjusted));
-  return {player:s.player,name:s.name,tee:s.tee,initial:number(s.initial),current:hasInitial?current:null,approved,provisional:!calc||calc.count<7,zeroReference:Number.isFinite(zero)?zero:null,calculation:calc,expectation:window.length?mean(window.slice(-6).map(r=>r.adjusted)):null,reliable:!!calc&&calc.count>=Number(c.reliableRounds||3),window,steps};
+  return {player:s.player,name:s.name,tee:s.tee,initial:number(s.initial),current:hasInitial?current:null,approved,provisional:!calc||calc.count<7,zeroReference:steps.some(s=>s.type==="round"&&s.week>=5)?0:zero,calculation:calc,expectation:window.length?mean(window.slice(-6).map(r=>r.adjusted)):null,reliable:!!calc&&calc.count>=Number(c.reliableRounds||3),window,steps};
  });
+}
+function competitionCap(r,m){
+ const h=number(r.hcp);
+ if(+m.week<5)return h;
+ const a=number(m.allowance);
+ return Number.isInteger(h)&&a>=0&&a<=100?Math.sign(h)*Math.floor(Math.abs(h)*a/100+.5):NaN;
 }
 function individualRounds(d){
  const out=[];
  for(const m of d.Matches||[]){const w=d.Weeks.find(w=>+w.week===+m.week);if(!w||w.format==='SCRAMBLE')continue;const holes=d.Holes.filter(h=>+h.week===+m.week).sort((a,b)=>a.hole-b.hole);if(holes.length!==9||holes.some(h=>!Number.isInteger(number(h.hole))||+h.hole<1||+h.hole>9||!Number.isFinite(number(h.par))||+h.par<1)||new Set(holes.map(h=>+h.hole)).size!==9)continue;
-  for(const r of d.Rounds.filter(r=>r.match===m.id)){if(empty(r.player)||d.Rounds.filter(x=>x.player===r.player&&d.Matches.some(y=>y.id===x.match&&+y.week===+m.week)).length!==1)continue;const gross=holes.map(h=>number(r['h'+h.hole]));if(gross.some(n=>!Number.isInteger(n)||n<1||n>30))continue;const hcp=number(r.hcp);const rankValid=new Set(holes.map(h=>number(h.rank))).size===9&&holes.every(h=>Number.isInteger(number(h.rank))&&h.rank>=1&&h.rank<=9);
+  for(const r of d.Rounds.filter(r=>r.match===m.id)){if(empty(r.player)||d.Rounds.filter(x=>x.player===r.player&&d.Matches.some(y=>y.id===x.match&&+y.week===+m.week)).length!==1)continue;const gross=holes.map(h=>number(r['h'+h.hole]));if(gross.some(n=>!Number.isInteger(n)||n<1||n>30))continue;const hcp=competitionCap(r,m);const rankValid=new Set(holes.map(h=>number(h.rank))).size===9&&holes.every(h=>Number.isInteger(number(h.rank))&&h.rank>=1&&h.rank<=9);
    const shots=(h,rank)=>h>=0?Math.floor(h/9)+(rank<=h%9?1:0):-shots(-h,10-rank);
    const net=Number.isInteger(hcp)&&rankValid?gross.map((g,i)=>g-shots(hcp,+holes[i].rank)):null;
    out.push({player:r.player,week:+m.week,match:m.id,gross:sum(gross),raw:sum(gross)-sum(holes.map(h=>+h.par)),hcp,net:net?sum(net):null,stableford:net?sum(net.map((n,i)=>Math.max(0,2+Number(holes[i].par)-n))):null,eligible:empty(r.eligible)||yes(r.eligible),expected:number(r.expected),source:r});
@@ -113,7 +119,7 @@ function skins(d){
  for(const w of [...d.Weeks].sort((a,b)=>a.week-b.week)){
   const team=w.format==='SCRAMBLE';let rows;
   if(team)rows=(d.Scramble||[]).filter(r=>+r.week===+w.week).map(r=>({...r,entity:r.team}));
-  else {const ids=d.Matches.filter(m=>+m.week===+w.week).map(m=>m.id);rows=d.Rounds.filter(r=>ids.includes(r.match)).map(r=>({...r,entity:r.player}));}
+  else {const ids=d.Matches.filter(m=>+m.week===+w.week).map(m=>m.id);rows=d.Rounds.filter(r=>ids.includes(r.match)).map(r=>({...r,hcp:competitionCap(r,d.Matches.find(m=>m.id===r.match)),entity:r.player}));}
   const expected=team?4:16;const assigned=rows.length===expected&&rows.every(r=>!empty(r.entity))&&new Set(rows.map(r=>r.entity)).size===expected;
   const valid=v=>Number.isInteger(number(v))&&v>=1&&v<=30;
   const ranks=(d.Holes||[]).filter(h=>+h.week===+w.week),rankValid=ranks.length===9&&new Set(ranks.map(h=>+h.hole)).size===9&&new Set(ranks.map(h=>+h.rank)).size===9&&ranks.every(h=>Number.isInteger(number(h.hole))&&h.hole>=1&&h.hole<=9&&Number.isInteger(number(h.rank))&&h.rank>=1&&h.rank<=9);
@@ -130,6 +136,6 @@ function skins(d){
   if(!complete){carryKnown=false;carry=0;}else if(total===0){if(carryKnown)carry=pot;}else{carry=0;carryKnown=true;}
  }return result;
 }
-root.LeagueExtras={index,handicapTarget,nextHandicap,median,handicaps,individualRounds,weekDraft,awards,skins,config};
+root.LeagueExtras={competitionCap,index,handicapTarget,nextHandicap,median,handicaps,individualRounds,weekDraft,awards,skins,config};
 if(typeof module!=='undefined')module.exports=root.LeagueExtras;
 })(typeof window==='undefined'?globalThis:window);

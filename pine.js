@@ -37,20 +37,28 @@ function coverBall(image,h){
  grass.src=image.src;
  patch.hidden=false;
 }
+const anchors={"2": {"Black": [508.64563, 18.0372238, 1480.3374], "White": [507.128662, 18.0372143, 1471.57056], "Yellow": [505.929535, 18.0392723, 1464.09473], "Saturday": [406.1244, 37.0751648, 1153.50317], "Sunday": [424.366577, 36.3961525, 1156.37634]}, "6": {"Black": [670.207764, 35.40711, 938.534546], "White": [654.47345, 35.7277832, 924.022156], "Yellow": [642.2926, 35.68329, 910.6752], "Saturday": [365.9122, 42.1880646, 799.5929], "Sunday": [344.022919, 42.89274, 799.277954]}, "7": {"Black": [299.155945, 41.85034, 796.7643], "White": [339.4604, 40.9475632, 750.322754], "Yellow": [374.67572, 40.690033, 765.9125], "Saturday": [838.30896, 41.95157, 555.167358], "Sunday": [825.692261, 41.6951523, 559.2018]}, "10": {"Black": [896.165344, 36.4058762, 989.447632], "White": [907.7612, 35.8072662, 983.3508], "Yellow": [914.9391, 35.8072472, 964.005859], "Saturday": [1028.90356, 32.1362228, 934.123657], "Sunday": [1020.489, 32.015583, 931.4364]}, "11": {"Black": [1055.43689, 31.8482342, 912.447266], "White": [1048.58118, 31.8447552, 907.4911], "Yellow": [1040.81433, 31.8447552, 902.5942], "Saturday": [733.3661, 31.6320248, 770.1966], "Sunday": [720.1475, 32.1325378, 762.626343]}, "14": {"Black": [1470.98364, 36.4385376, 409.4172], "White": [1468.9917, 34.9695663, 423.815948], "Yellow": [1464.95227, 32.95575, 444.784], "Saturday": [1443.92175, 20.7211666, 592.1707], "Sunday": [1450.17859, 20.9449043, 600.2271]}, "15": {"Black": [1454.167, 21.7135525, 528.1478], "White": [1412.36353, 20.65974, 597.9076], "Yellow": [1406.77209, 20.6595039, 605.426758], "Saturday": [900.064453, 33.14742, 691.479736], "Sunday": [888.0547, 33.5688553, 692.270447]}, "17": {"Black": [1375.47949, 22.2062988, 713.6102], "White": [1325.03955, 22.0425873, 747.980469], "Yellow": [1316.81445, 22.0425873, 754.4798], "Saturday": [1078.06567, 31.8521538, 915.87384], "Sunday": [1080.67371, 31.7443237, 913.737549]}, "18": {"Black": [1104.353, 30.1249638, 933.743164], "White": [1053.74683, 33.86812, 940.920532], "Yellow": [1024.642, 29.3749142, 958.185242], "Saturday": [766.7637, 20.5988579, 1212.1272], "Sunday": [780.334045, 20.08456, 1203.2373]}};
 function calibration(h,green,rows,feed){
+ const v=anchors[h],m=maps[h];
  rows=feed.shots.filter(s=>s.h===h);
-
- let cup=rows.find(s=>s.done)?.c||feed.cups?.[h]||solve(rows)||(h===2?ref:null);
- let tee=rows.find(s=>s.k===1&&['CK','MK','PPK'].includes(s.id))?.a||feed.back?.[h]||(h===2?tee2:null);
- if(!cup||rows.some(s=>!s.done&&s.c&&Number.isFinite(s.r)&&Math.abs(length(s.c,cup)-s.r)>1))return null;
- if(h===2&&(length(cup,ref)>1||tee&&length(tee,tee2)>2))return null;
- if(green&&h===2)return transform([424.717346,36.496,1153.18225],ref,[200,332],[200,304]);
- if(!tee||length(tee,cup)<45)return null;
- const base=transform(tee,cup,maps[h][1],maps[h][2]);
- if(!base||!green)return base;
- const [scale,angle]=fit[h],c=scale*Math.cos(angle*Math.PI/180),s=scale*Math.sin(angle*Math.PI/180);
- return pos=>{const q=base(pos),x=q[0]-maps[h][2][0],y=q[1]-maps[h][2][1];
- return [maps[h][4][0]+c*x-s*y,maps[h][4][1]+s*x+c*y]};
+ const samples=rows.filter(s=>s.c&&!s.done&&!s.gimme&&Number.isFinite(s.r)&&s.r>=0);
+ const fits=p=>p&&samples.every(s=>Math.abs(length(s.c,p)-s.r)<1.25);
+ const finish=rows.find(s=>s.done&&s.c&&!s.gimme)?.c;
+ let cup=finish||v.Saturday;
+ if(!finish&&(!fits(cup)||(!samples.length&&rows.some(s=>s.done)))){
+  cup=rows.find(s=>s.done&&s.c)?.c||solve(samples)||(fits(v.Sunday)?v.Sunday:null);
+ }
+ if(!cup||!fits(cup)||length(cup,v.Sunday)>55)return null;
+ const base=transform(v.Black,v.Sunday,m[1],m[2]);
+ let project=base;
+ if(green&&h===2)project=transform([424.717346,36.496,1153.18225],ref,[200,332],m[4]);
+ else if(green){
+  const [scale,angle]=fit[h],c=scale*Math.cos(angle*Math.PI/180),b=scale*Math.sin(angle*Math.PI/180);
+  project=pos=>{const q=base(pos),x=q[0]-m[2][0],y=q[1]-m[2][1];
+   return [m[4][0]+c*x-b*y,m[4][1]+b*x+c*y]};
+ }
+ project.pin=project(cup);project.day=length(cup,v.Saturday)<1.25?'Saturday':length(cup,v.Sunday)<1.25?'Sunday':'Live';
+ return project
 }
 const css=document.createElement('style');
 css.textContent=`
@@ -87,20 +95,28 @@ css.textContent=`
 @media(max-width:620px){#pv .pv-grid{grid-template-columns:1fr}#pv .pv-map{max-width:27vh}#pv section{padding:6px 10px}#pv .pv-log{max-height:none}}
 `;document.head.append(css);
 const dlg=document.createElement('dialog');dlg.id='pv';
-dlg.innerHTML=`<header><div><small>LEAGUECAST &nbsp; / &nbsp; WEEK 5</small><h2>Pine Valley</h2></div><button id="pv-exit">Close</button></header><nav aria-label="Course hole">${holes.map(n=>'<button data-hole="'+n+'">'+n+'</button>').join('')}</nav><section><div><button id="pv-full">Full hole</button> <button id="pv-green">Green</button></div><button id="pv-follow">Follow play</button></section><div class="pv-replay" hidden><button id="pv-prev" aria-label="Previous shot">‹</button><button id="pv-play">Play</button><button id="pv-next" aria-label="Next shot">›</button><input type="range" id="pv-cursor" aria-label="Shot number" min="1" value="1"><span id="pv-count"></span></div><div class="pv-grid"><div class="pv-map"><img alt=""><span class="pv-grass" hidden aria-hidden="true"><img alt=""></span><svg></svg></div><div><small id="pv-mid"></small><h2 id="pv-title"></h2><p id="pv-state" role="status"></p><div id="pv-recent"></div><p id="pv-note"></p><div class="pv-log"></div></div></div>`;document.body.append(dlg);
+dlg.innerHTML=`<header><div><small>LEAGUECAST &nbsp; / &nbsp; WEEK 5</small><h2>Pine Valley</h2></div><button id="pv-exit">Close</button></header><nav aria-label="Course hole">${holes.map(n=>'<button data-hole="'+n+'">'+n+'</button>').join('')}</nav><section><div><button id="pv-full">Full hole</button> <button id="pv-green">Green</button></div><button id="pv-follow">Follow play</button></section><div class="pv-replay" hidden><button id="pv-prev" aria-label="Previous shot">‹</button><button id="pv-play">Play</button><button id="pv-next" aria-label="Next shot">›</button><input type="range" id="pv-cursor" aria-label="Shot number" min="1" value="1"><span id="pv-count"></span></div><div class="pv-grid"><div class="pv-map"><img alt=""><span class="pv-old" hidden aria-hidden="true"><img alt=""></span><span class="pv-grass" hidden aria-hidden="true"><img alt=""></span><svg></svg></div><div><small id="pv-mid"></small><h2 id="pv-title"></h2><p id="pv-state" role="status"></p><div id="pv-recent"></div><p id="pv-note"></p><div class="pv-log"></div></div></div>`;document.body.append(dlg);
 const el=q=>dlg.querySelector(q);
-let review=false,cursor=1,playback,available={};let match,h=2,green=false,follow=true,feed={shots:[]},session=0,timer,connection='';
+let preview=false,review=false,cursor=1,playback,available={};let match,h=2,green=false,follow=true,feed={shots:[]},session=0,timer,connection='';
 const label=id=>data.Players.find(p=>p.id===id)?.name||id;
 let focusId=null,rewind=0,lastMotion;function renderMap(){
  const rows=feed.shots.slice(0,review?cursor:rewind||undefined).filter(s=>s.h===h),latest=rows.at(-1),m=maps[h],size=m[green?3:0];
+ const inset=green&&h===2;
+ el('.pv-map').style.transform=inset?'scale(.78) translateX(13%)':'';
+ el('svg').style.overflow=inset?'visible':'hidden';
  const image=el('img'),url='pine/'+h+'-'+(green?'green':'hole')+'.png';
  if(image.getAttribute('src')!==url){
   el('.pv-grass').hidden=true;
   image.src=url;
   if(green)coverBall(image,h);
+  const old=el('.pv-old'),[x,y]=green?m[4]:m[2],d=h===2?24:50;
+  old.style.cssText='position:absolute;pointer-events:none;overflow:hidden;border-radius:50%;mask-image:radial-gradient(closest-side,#000 76%,transparent);left:'+100*(x-d/2)/size[0]+'%;top:'+100*(y-d/2)/size[1]+'%;width:'+100*d/size[0]+'%;height:'+100*d/size[1]+'%';
+  const copy=old.firstElementChild;
+  copy.style.cssText='position:absolute;max-width:none;border-radius:0;width:'+100*size[0]/d+'%;height:'+100*size[1]/d+'%;left:'+100*(1.55*d-x)/d+'%;top:'+100*(.5*d-y)/d+'%';
+  copy.src=image.src;old.hidden=false;
  }
  el('.pv-replay').hidden=!review||!feed.shots.length;
- el('#pv-follow').hidden=review;
+ el('#pv-follow').hidden=review||preview;
  el('#pv-follow').textContent=rewind?'Return to live':'Follow play';
  el('#pv-cursor').max=feed.shots.length||1;el('#pv-cursor').value=cursor;
  el('#pv-count').textContent=cursor+' / '+feed.shots.length;
@@ -119,7 +135,7 @@ let focusId=null,rewind=0,lastMotion;function renderMap(){
  if(proj){
   if(green){
    const a=proj([0,0,0]),b=proj([1,0,0]),radius=1.524*Math.hypot(a[0]-b[0],a[1]-b[1]);
-   node('circle',{cx:m[4][0],cy:m[4][1],r:radius,fill:'#ffffff26',stroke:'#ffffff','stroke-width':1.6*scale,'stroke-dasharray':4*scale+' '+3*scale})
+   node('circle',{cx:proj.pin[0],cy:proj.pin[1],r:radius,fill:'#ffffff26',stroke:'#ffffff','stroke-width':1.6*scale,'stroke-dasharray':4*scale+' '+3*scale})
   }
   const animate=latest&&latest!==lastMotion&&typeof requestAnimationFrame==='function'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   for(const s of points){
@@ -154,8 +170,8 @@ let focusId=null,rewind=0,lastMotion;function renderMap(){
    if(s.done||!s.c)continue;
    const [cx,cy]=proj(s.c);
    const marker=node('circle',{cx,cy,r:9*scale,fill:color(s),stroke:'white','stroke-width':2*scale});
-   if(cx<0||cy<0||cx>size[0]||cy>size[1])continue;
-   const x=Math.max(26*scale,Math.min(size[0]-26*scale,cx+(cx<size[0]/2?-38:38)*scale));
+   if(cx<(inset?-85:0)||cy<0||cx>size[0]||cy>size[1])continue;
+   const x=Math.max(inset?-58:26*scale,Math.min(size[0]-26*scale,cx+(cx<size[0]/2?-38:38)*scale));
    let y=Math.max(15*scale,Math.min(size[1]-15*scale,cy));
    for(let i=0;i<8&&tags.some(t=>Math.abs(x-t.x)<49*scale&&Math.abs(y-t.y)<27*scale);i++)y+=(cy>size[1]/2?-28:28)*scale;
    tags.push({x,y});
@@ -166,10 +182,11 @@ let focusId=null,rewind=0,lastMotion;function renderMap(){
    if(animate&&s===latest&&points.includes(s))for(const part of [marker,stem,plate,text])part.animate?.([{opacity:0},{opacity:1}],{delay:2100,duration:200,fill:'backwards'})
   }
  }
- const [cx,cy]=green?m[4]:m[2];
+ if(proj){const [cx,cy]=proj.pin;
  node('circle',{cx,cy,r:8*scale,fill:'#fff9dc',stroke:'#142523','stroke-width':2*scale});
  node('path',{d:`M${cx} ${cy}v${-32*scale}l${22*scale} ${7*scale}l${-22*scale} ${7*scale}`,fill:'#ef3333',stroke:'#15271d','stroke-width':1.7*scale});
- el('#pv-note').textContent=(rows.length?(proj?'Estimated positions · Illustrative flight arc · Dashes show roll, putt or missing landing data. ':'Map only · Positions unavailable for this view. '):'')+(green?'':'The red tee dot is a reference marker.');
+ }
+ el('#pv-note').textContent=(proj?proj.day+' pin · ':'Pin unconfirmed · ')+(rows.length?(proj?'Estimated positions · Illustrative flight arc · Dashes show roll, putt or missing landing data. ':'Map only · Positions unavailable for this view. '):'')+(green?'':'The red tee dot is a reference marker.');
  const describe=s=>s.gimme?'Gimme':(s.putt?'Putt':'Shot')+' '+s.k+' · '+(Number.isFinite(s.y)?(s.putt?Math.round(s.y*3)+' ft':Math.round(s.y)+' yd'):'Distance pending')+(s.done?' · Holed':Number.isFinite(s.r)?' · '+(s.r<10?Math.round(s.r*3.28084)+' ft':Math.round(s.r/.9144)+' yd')+' left':'');
  const detail=s=>{
   const club=s.gimme?'Gimme':s.club|| (s.putt?'Putter':({0:'Driver',25:'LW',26:'Putter'}[s.selected]|| (s.selected!=null?'Club #'+s.selected:'Club unavailable'))+(s.selected!=null?' (selected)':''));
@@ -183,6 +200,18 @@ let focusId=null,rewind=0,lastMotion;function renderMap(){
  const inside=s=>!s.done&&!s.gimme&&Number.isFinite(s.r)&&s.r>=0&&s.r<=1.524&&(s.surface===5||s.surface==null&&s.putt);
  const card=s=>`<button type="button" class="pv-shot" data-replay="${feed.shots.indexOf(s)+1}" style="--side:${color(s)}"><i>${s.gimme?'View':'↻ Replay'}</i>${esc(s.gimme?'Stroke '+s.k:describe(s))}<strong style="display:block;color:#ffe6a2;margin-top:5px">${esc(detail(s))}${inside(s)?' · Gimme range':''}</strong></button>`;
  const log=el('.pv-log'),top=log.scrollTop;
+ if(preview){
+  el('.pv-log').replaceChildren();
+  el('#pv-note').textContent='Saturday pin · Estimated placement'+(green?' · Dashed circle shows 5 ft':' · Red dot shows the captured tee');
+  el('#pv-recent').textContent='Black, White and Yellow tee distances to the Saturday pin';
+  const v=anchors[h];
+  for(const tee of ['Black','White','Yellow']){
+   const row=document.createElement('p');
+   row.textContent=tee+' · '+Math.round(Math.hypot(v[tee][0]-v.Saturday[0],v[tee][2]-v.Saturday[2])/.9144)+' yd';
+   el('.pv-log').append(row)
+  }
+  return
+ }
  const players=new Map();
  for(const r of data.Rounds||[])if(r.match===match&&r.player)players.set(r.player,{id:r.player,side:r.side});
  for(const s of feed.shots)players.set(s.id,s);
@@ -257,19 +286,36 @@ dlg.onclick=e=>{
 };
 dlg.onclose=()=>{pause();session++;clearTimeout(timer)};
 const selector='.scorer-action[data-match^="W5"]';
+let statusKnown=false,courseReady=false,checkingMaps=false;
+async function checkMaps(){
+ if(checkingMaps||courseReady||!document.querySelector(selector))return;
+ checkingMaps=true;
+ try{
+  await Promise.all(holes.flatMap(h=>['hole','green'].map(async type=>{
+   const img=new Image();img.src='pine/'+h+'-'+type+'.png';await img.decode();
+   const size=maps[h][type==='green'?3:0];
+   if(!anchors[h]?.Saturday||img.naturalWidth!==size[0]||img.naturalHeight!==size[1])throw Error('Incomplete maps')
+  })));
+  courseReady=true;install()
+ }catch{setTimeout(()=>{checkingMaps=false},60000)}
+}
 function install(){
+ checkMaps();
  document.querySelectorAll(selector).forEach(div=>{
  const id=div.dataset.match;
  let btn=div.previousElementSibling?.classList.contains('pv-launch')?div.previousElementSibling:null;
  const final=!!div.closest('.schedule-match')?.querySelector('.badge-final');
- if(!available[id]){btn?.remove();return}
+ const before=!available[id];
+ const started=data.Rounds?.some(r=>r.match===id&&holes.some((_,i)=>+r['h'+(i+1)]>0));
+ const valid=/^W5[AB]-[12]$/.test(id)&&holes.every((n,i)=>data.Holes.some(o=>+o.week===5&&+o.hole===i+1&&+o.courseHole===n));
+ if(before&&(!statusKnown||!courseReady||!valid||started||final)){btn?.remove();return}
  if(!btn){btn=document.createElement('button');div.before(btn)}
- const cls='pv-launch '+(final?'review':'live');
+ const cls='pv-launch '+(before?'preview':final?'review':'live');
  if(btn.className===cls&&btn.dataset.matchId===id)return;
  btn.className=cls;btn.dataset.matchId=id;
- const caption=final?'Review Match':'Follow Live';
+ const caption=before?'Preview Course':final?'Review Match':'Follow Live';
  if(btn.textContent!==caption)btn.textContent=caption;
- btn.onclick=()=>{focusId=null;rewind=0;review=final;cursor=1;match=id;h=2;green=false;follow=true;feed={shots:[]};connection='Checking shot feed…';dlg.showModal();renderMap();refresh(++session)};
+ btn.onclick=()=>{preview=before;focusId=null;rewind=0;review=final;cursor=1;match=id;h=2;green=false;follow=true;feed={shots:[]};connection=preview?'Course preview':'Checking shot feed…';dlg.showModal();renderMap();session++;if(!preview)refresh(session)};
  })
 }
 let pending=false,checked=0;
@@ -279,7 +325,7 @@ async function check(){
  checked=Date.now();pending=true;
  try{
  const res=await fetch(window.LEAGUE_CONFIG.endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action:'syncPineRead',match:'status'}),signal:AbortSignal.timeout(15000)});
- const d=await res.json();if(d.ok&&d.matches){available=d.matches;install()}
+ const d=await res.json();if(d.ok&&d.matches){statusKnown=true;statusKnown=true;available=d.matches;install()}
  }catch{}finally{pending=false}
 }
 new MutationObserver(check).observe(document.getElementById('view'),{childList:true,subtree:true});

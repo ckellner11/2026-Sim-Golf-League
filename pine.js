@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const maps={"2": [[391, 638], [204, 579], [202, 57], [391, 638], [199, 303]], "6": [[766, 1332], [387, 1164], [387, 164], [766, 1332], [384, 597]], "7": [[766, 1332], [387, 1216], [386, 120], [766, 1332], [384, 554]], "10": [[766, 1332], [386, 1216], [386, 120], [766, 1332], [382, 606]], "11": [[766, 1332], [387, 1211], [386, 117], [766, 1332], [386, 623]], "14": [[766, 1332], [371, 1161], [393, 169], [766, 1332], [386, 616]], "15": [[766, 1332], [389, 1160], [386, 165], [766, 1332], [383, 606]], "17": [[766, 1332], [384, 1160], [384, 165], [766, 1332], [393, 623]], "18": [[766, 1332], [384, 1160], [384, 165], [766, 1332], [382, 570]]},holes=Object.keys(maps).map(Number),ref=[424.366577,36.244156,1156.37634],tee2=[508.64563,18.0587,1480.3374];
+const maps={"2": [[391, 638], [204, 579], [200, 57], [391, 638], [200, 304]], "6": [[766, 1332], [387, 1164], [387, 165], [766, 1332], [384, 595]], "7": [[766, 1332], [387, 1216], [386, 122], [766, 1332], [384, 551]], "10": [[766, 1332], [386, 1216], [386, 122], [766, 1332], [383, 605]], "11": [[766, 1332], [387, 1211], [387, 118], [766, 1332], [383, 622]], "14": [[766, 1332], [371, 1161], [395, 170], [766, 1332], [386, 613]], "15": [[766, 1332], [389, 1160], [385, 167], [766, 1332], [384, 607]], "17": [[766, 1332], [384, 1160], [385, 167], [766, 1332], [391, 622]], "18": [[766, 1332], [384, 1160], [384, 167], [766, 1332], [383, 571]]},holes=Object.keys(maps).map(Number),ref=[424.366577,36.244156,1156.37634],tee2=[508.64563,18.0587,1480.3374];
 const length=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
 // Solve differences of squared 3D ranges. Require independent checks.
 function solve(rows){
@@ -28,14 +28,14 @@ function transform(start,cup,t,p){
 // Scale and rotation about the cup from matching grass and bunker contours.
 const fit={6:[5.45,169],7:[9.48,36],10:[2.34,87],11:[5.69,-141],14:[3.05,124],15:[9.55,-46],17:[5.70,130],18:[7.17,-44]};
 const dots={2:[198,331,9],6:[384,741,17],7:[384,785,17],10:[383,727,17],11:[383,711,17],14:[388,717,17],15:[383,721,17],17:[385,711,17],18:[383,759,17]};
-function coverBall(image,h){
- const [x,y,r]=dots[h],patch=el('.pv-grass'),[w,height]=maps[h][3];
- const d=2*(r+4),left=x-d/2,top=y-d/2;
- patch.style.cssText='position:absolute;pointer-events:none;overflow:hidden;border-radius:50%;mask-image:radial-gradient(closest-side,#000 81%,transparent);left:'+100*left/w+'%;top:'+100*top/height+'%;width:'+100*d/w+'%;height:'+100*d/height+'%';
- const grass=patch.firstElementChild;
- grass.style.cssText='position:absolute;max-width:none;border-radius:0;width:'+100*w/d+'%;height:'+100*height/d+'%;left:'+100*(d+2-left)/d+'%;top:'+(-100*top/d)+'%';
- grass.src=image.src;
- patch.hidden=false;
+// Use adjacent turf in the same map coordinate space, avoiding nearby markers.
+function turf(layer,image,size,x,y,d,dx,dy){
+ const [w,h]=size;
+ const mask='radial-gradient(closest-side,#000 74%,transparent 100%)';
+ layer.style.cssText='position:absolute;pointer-events:none;overflow:hidden;border-radius:50%;-webkit-mask-image:'+mask+';mask-image:'+mask+';left:'+100*(x-d/2)/w+'%;top:'+100*(y-d/2)/h+'%;width:'+100*d/w+'%;height:'+100*d/h+'%;';
+ const img=layer.firstElementChild;
+ img.style.cssText='position:absolute;display:block;max-width:none;max-height:none;border-radius:0;width:'+100*w/d+'%;height:'+100*h/d+'%;left:'+100*(.5-(x+dx)/d)+'%;top:'+100*(.5-(y+dy)/d)+'%';
+ img.src=image.src;layer.hidden=false
 }
 const anchors={"2": {"Black": [508.64563, 18.0372238, 1480.3374], "White": [507.128662, 18.0372143, 1471.57056], "Yellow": [505.929535, 18.0392723, 1464.09473], "Saturday": [406.1244, 37.0751648, 1153.50317], "Sunday": [424.366577, 36.3961525, 1156.37634]}, "6": {"Black": [670.207764, 35.40711, 938.534546], "White": [654.47345, 35.7277832, 924.022156], "Yellow": [642.2926, 35.68329, 910.6752], "Saturday": [365.9122, 42.1880646, 799.5929], "Sunday": [344.022919, 42.89274, 799.277954]}, "7": {"Black": [299.155945, 41.85034, 796.7643], "White": [339.4604, 40.9475632, 750.322754], "Yellow": [374.67572, 40.690033, 765.9125], "Saturday": [838.30896, 41.95157, 555.167358], "Sunday": [825.692261, 41.6951523, 559.2018]}, "10": {"Black": [896.165344, 36.4058762, 989.447632], "White": [907.7612, 35.8072662, 983.3508], "Yellow": [914.9391, 35.8072472, 964.005859], "Saturday": [1028.90356, 32.1362228, 934.123657], "Sunday": [1020.489, 32.015583, 931.4364]}, "11": {"Black": [1055.43689, 31.8482342, 912.447266], "White": [1048.58118, 31.8447552, 907.4911], "Yellow": [1040.81433, 31.8447552, 902.5942], "Saturday": [733.3661, 31.6320248, 770.1966], "Sunday": [720.1475, 32.1325378, 762.626343]}, "14": {"Black": [1470.98364, 36.4385376, 409.4172], "White": [1468.9917, 34.9695663, 423.815948], "Yellow": [1464.95227, 32.95575, 444.784], "Saturday": [1443.92175, 20.7211666, 592.1707], "Sunday": [1450.17859, 20.9449043, 600.2271]}, "15": {"Black": [1454.167, 21.7135525, 528.1478], "White": [1412.36353, 20.65974, 597.9076], "Yellow": [1406.77209, 20.6595039, 605.426758], "Saturday": [900.064453, 33.14742, 691.479736], "Sunday": [888.0547, 33.5688553, 692.270447]}, "17": {"Black": [1375.47949, 22.2062988, 713.6102], "White": [1325.03955, 22.0425873, 747.980469], "Yellow": [1316.81445, 22.0425873, 754.4798], "Saturday": [1078.06567, 31.8521538, 915.87384], "Sunday": [1080.67371, 31.7443237, 913.737549]}, "18": {"Black": [1104.353, 30.1249638, 933.743164], "White": [1053.74683, 33.86812, 940.920532], "Yellow": [1024.642, 29.3749142, 958.185242], "Saturday": [766.7637, 20.5988579, 1212.1272], "Sunday": [780.334045, 20.08456, 1203.2373]}};
 function calibration(h,green,rows,feed){
@@ -49,7 +49,7 @@ function calibration(h,green,rows,feed){
   cup=rows.find(s=>s.done&&s.c)?.c||solve(samples)||(fits(v.Sunday)?v.Sunday:null);
  }
  if(!cup||!fits(cup)||length(cup,v.Sunday)>55)return null;
- const base=transform(v.Black,v.Sunday,m[1],m[2]);
+ const base=transform(v.Black,h===2?v.Sunday:v.Saturday,m[1],m[2]);
  let project=base;
  if(green&&h===2)project=transform([424.717346,36.496,1153.18225],ref,[200,332],m[4]);
  else if(green){
@@ -108,12 +108,13 @@ let focusId=null,rewind=0,lastMotion;function renderMap(){
  if(image.getAttribute('src')!==url){
   el('.pv-grass').hidden=true;
   image.src=url;
-  if(green)coverBall(image,h);
-  const old=el('.pv-old'),[x,y]=green?m[4]:m[2],d=h===2?24:50;
-  old.style.cssText='position:absolute;pointer-events:none;overflow:hidden;border-radius:50%;mask-image:radial-gradient(closest-side,#000 76%,transparent);left:'+100*(x-d/2)/size[0]+'%;top:'+100*(y-d/2)/size[1]+'%;width:'+100*d/size[0]+'%;height:'+100*d/size[1]+'%';
-  const copy=old.firstElementChild;
-  copy.style.cssText='position:absolute;max-width:none;border-radius:0;width:'+100*size[0]/d+'%;height:'+100*size[1]/d+'%;left:'+100*(1.55*d-x)/d+'%;top:'+100*(.5*d-y)/d+'%';
-  copy.src=image.src;old.hidden=false;
+  if(green){
+   const [x,y]=dots[h];
+   turf(el('.pv-grass'),image,size,x,y,h===2?23:48,h===2?-23:-46,0)
+  }
+  const [x,y]=green?m[4]:m[2];
+  // Match the original flag on eight holes. Only the small capture needs relocation.
+  turf(el('.pv-old'),image,size,x,y,green?(h===2?37:74):(h===2?22:46),green?(h===2?-35:-72):0,green?0:(h===2?18:37));
  }
  el('.pv-replay').hidden=!review||!feed.shots.length;
  el('#pv-follow').hidden=review||preview;

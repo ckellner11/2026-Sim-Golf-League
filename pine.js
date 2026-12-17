@@ -136,9 +136,39 @@ button.pv-launch:focus-visible{outline:3px solid #cf9f43;outline-offset:3px}
  
  #pv .pv-shot{font-size:16px}
 }
+
+html:has(#pv[open]){overflow:hidden}
+#pv[open]{box-sizing:border-box;position:fixed;inset:0;width:100%;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;overscroll-behavior:contain;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#pv header{position:sticky;top:0;z-index:10;background:#193a31;padding:calc(8px + env(safe-area-inset-top)) 16px 8px}
+#pv #pv-exit{min-height:44px}
+@media(min-width:621px) and (min-height:580px){
+ #pv[open]{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto auto minmax(0,1fr)}
+ #pv header,#pv .pv-replay,#pv .pv-grid{grid-column:1/-1}
+ #pv nav{grid-area:2/1/3/2;align-self:center}
+ #pv section{grid-area:2/2/3/3;padding:8px;flex-wrap:nowrap}
+ #pv .pv-replay{grid-row:3}
+ #pv .pv-grid{grid-row:4;grid-template-columns:minmax(0,1fr) minmax(310px,46%);min-height:0;container-type:size;max-width:1440px;width:100%;margin:auto;height:100%}
+ #pv .pv-map{align-self:center;max-width:57cqh}
+ #pv .pv-grid>div:last-child{min-height:0;overflow:auto;overscroll-behavior:contain}
+ #pv .pv-log{max-height:none;overflow:visible}
+}
+@media(min-width:621px) and (max-width:850px){#pv section button,#pv .pv-zoom button{padding:6px;font-size:14px}#pv nav{gap:2px;padding:6px}}
+@media(max-width:620px){
+ #pv header small{display:none}
+ #pv header h2{font-size:22px}
+ #pv .pv-map{max-width:min(86vw,34svh)}
+ #pv nav{padding:7px 6px;gap:3px}
+}
+#pv #pv-points{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 10px;align-items:center;padding:10px 12px;background:#193a31;border:1px solid #43675a;border-radius:12px;margin:0 0 12px;font:600 15px system-ui}
+#pv #pv-points small{letter-spacing:0;text-align:right}
+#pv #pv-points small:first-child{text-align:left}
+#pv #pv-points b{padding-left:8px;border-left:5px solid var(--team);margin:9px 0;overflow-wrap:anywhere}
+#pv #pv-points strong{text-align:right;font:750 22px system-ui;font-variant-numeric:tabular-nums}
+#pv #pv-points strong:nth-child(3n){color:#ffe6a2}
+#pv #pv-points small:last-child{grid-column:1/-1;text-align:left}
 `;document.head.append(css);
 const dlg=document.createElement('dialog');dlg.id='pv';
-dlg.innerHTML=`<header><div><small>LEAGUECAST &nbsp; / &nbsp; WEEK 5</small><h2>Pine Valley</h2></div><button id="pv-exit">Close</button></header><nav aria-label="Course hole">${holes.map(n=>'<button data-hole="'+n+'">'+n+'</button>').join('')}</nav><section><div><button id="pv-full">Full hole</button> <button id="pv-green">Green</button></div><button id="pv-follow">Follow play</button><div class="pv-zoom" role="group" aria-label="Map zoom"><button id="pv-minus" aria-label="Zoom out">−</button><span id="pv-level"></span><button id="pv-plus" aria-label="Zoom in">+</button><button id="pv-auto">Auto</button></div></section><div class="pv-replay" hidden><button id="pv-prev" aria-label="Previous shot">‹</button><button id="pv-play">Play hole</button><button id="pv-next" aria-label="Next shot">›</button><input type="range" id="pv-cursor" aria-label="Shot number" min="0" value="0"><span id="pv-count"></span></div><div class="pv-grid"><div class="pv-map"><div class="pv-lens"><img alt=""><span class="pv-old" hidden aria-hidden="true"><img alt=""></span><span class="pv-grass" hidden aria-hidden="true"><img alt=""></span><svg></svg></div></div><div><small id="pv-mid"></small><h2 id="pv-title"></h2><p id="pv-state" role="status"></p><div id="pv-recent"></div><div class="pv-log"></div></div></div>`;document.body.append(dlg);
+dlg.innerHTML=`<header><div><small>LEAGUECAST &nbsp; / &nbsp; WEEK 5</small><h2>Pine Valley</h2></div><button id="pv-exit">Close</button></header><nav aria-label="Course hole">${holes.map(n=>'<button data-hole="'+n+'">'+n+'</button>').join('')}</nav><section><div><button id="pv-full">Full hole</button> <button id="pv-green">Green</button></div><button id="pv-follow">Follow play</button><div class="pv-zoom" role="group" aria-label="Map zoom"><button id="pv-minus" aria-label="Zoom out">−</button><span id="pv-level"></span><button id="pv-plus" aria-label="Zoom in">+</button><button id="pv-auto">Auto</button></div></section><div class="pv-replay" hidden><button id="pv-prev" aria-label="Previous shot">‹</button><button id="pv-play">Play hole</button><button id="pv-next" aria-label="Next shot">›</button><input type="range" id="pv-cursor" aria-label="Shot number" min="0" value="0"><span id="pv-count"></span></div><div class="pv-grid"><div class="pv-map"><div class="pv-lens"><img alt=""><span class="pv-old" hidden aria-hidden="true"><img alt=""></span><span class="pv-grass" hidden aria-hidden="true"><img alt=""></span><svg></svg></div></div><div><div id="pv-points" hidden></div><small id="pv-mid"></small><h2 id="pv-title"></h2><p id="pv-state" role="status"></p><div id="pv-recent"></div><div class="pv-log"></div></div></div>`;document.body.append(dlg);
 const el=q=>dlg.querySelector(q);
 let preview=false,review=false,cursor=0,playback,available={};let match,h=2,green=false,follow=true,feed={shots:[]},session=0,timer,connection='';
 const label=id=>data.Players.find(p=>p.id===id)?.name||id;
@@ -244,10 +274,40 @@ let explicit=false,resume=false;
 function showMap(){
  if(window.matchMedia?.('(max-width:620px)').matches){
   const target=review?el('.pv-replay'):el('.pv-map');
-  dlg.scrollTop+=target.getBoundingClientRect().top-dlg.getBoundingClientRect().top-5;
+  dlg.scrollTop+=target.getBoundingClientRect().top-el('header').getBoundingClientRect().bottom-5;
  }
 }
-let focusId=null,rewind=0,lastMotion;function renderMap(){
+let focusId=null,rewind=0,lastMotion;const savedPoints={"W5A-2": [[1, 3, 1, 3, 3, 1, 5, 2, 0], [2, 3, 3, 2, 4, 1, 1, 3, 5]], "W5B-2": [[2, 3, 2, 5, 3, 2, 4, 3, 4], [4, 4, 2, 4, 2, 0, 4, 2, 2]]};
+function showStableford(){
+ const board=el('#pv-points');
+ board.hidden=true;
+ if(preview)return;
+ const pair=typeof model==='undefined'?null:model?.fixtures?.flatMap(f=>f.pairs).find(p=>p.id===match);
+ if(pair&&pair.format!=='STABLEFORD')return;
+ const roster=data.Rounds.filter(r=>r.match===match);
+ const index=holes.indexOf(h);
+ if(index<0||roster.length!==4)return;
+ let partial=false;
+ const lines=['A','B'].map((side,i)=>{
+  const names=roster.filter(r=>r.side===side).map(r=>label(r.player)).join(' + ');
+  let values=savedPoints[match]||[];
+  values=values[i]||[];
+  if(pair?.complete)values=i===0?pair.a:pair.b;
+  else if(pair?.rounds&&pair.holes){
+   const partners=pair.rounds.filter(r=>r.side===side);
+   values=pair.holes.map((hole,j)=>!pair.allocationPending&&partners.length===2&&partners.every(r=>Number.isInteger(r.gross[j])&&r.gross[j]>0&&Number.isFinite(r.shots))?partners.reduce((total,r)=>total+League.stableford(r.gross[j]-League.strokes(r.shots,+hole.rank),+hole.par),0):null)
+  }
+  const played=values.slice(0,index+1).filter(Number.isFinite);
+  if(played.length!==index+1)partial=true;
+  const score=Number.isFinite(values[index])?values[index]:'—';
+  const sum=played.length?played.reduce((a,b)=>a+b,0):'—';
+  return '<b style="--team:'+(i?'#fa5759':'#579cff')+'">'+esc(names)+'</b><strong>'+esc(score)+'</strong><strong>'+esc(sum)+'</strong>'
+ });
+ board.innerHTML='<small>Stableford</small><small>Hole '+h+'</small><small>Total</small>'+lines.join('')+(partial?'<small>Totals include scored holes only</small>':'');
+ board.hidden=false
+}
+function renderMap(){
+ showStableford();
  const all=holeShots(),rows=review?all.slice(0,cursor):feed.shots.slice(0,rewind||undefined).filter(s=>s.h===h),latest=rows.at(-1),m=maps[h],size=m[green?3:0];
  const inset=green&&h===2;
  const changing=zoomKey===h+'/'+!green;
@@ -559,7 +619,7 @@ function install(){
  btn.className=cls;btn.dataset.matchId=id;
  const caption=before?'Preview Course':final?'Review Match':'Follow Live';
  if(btn.textContent!==caption)btn.textContent=caption;
- btn.onclick=()=>{expandedPlayers.clear();zoomKey='';manualZoom=null;preview=before;focusId=null;rewind=0;review=final;cursor=0;match=id;h=2;green=false;follow=true;feed={shots:[]};connection=preview?'Course preview':'Checking shot feed…';dlg.showModal();renderMap();session++;if(!preview)refresh(session)};
+ btn.onclick=()=>{expandedPlayers.clear();zoomKey='';manualZoom=null;preview=before;focusId=null;rewind=0;review=final;cursor=0;match=id;h=2;green=false;follow=true;feed={shots:[]};connection=preview?'Course preview':'Checking shot feed…';dlg.showModal();dlg.scrollTop=0;el('.pv-grid>div:last-child').scrollTop=0;renderMap();session++;if(!preview)refresh(session)};
  })
 }
 let pending=false,checked=0;

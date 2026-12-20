@@ -159,6 +159,12 @@ html:has(#pv[open]){overflow:hidden}
  #pv .pv-map{max-width:min(86vw,34svh)}
  #pv nav{padding:7px 6px;gap:3px}
 }
+#pv header{height:auto;max-width:none;width:100%;min-width:0}
+#pv #pv-last{flex:1 0 100%;min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;border-left:5px solid var(--team);padding:7px 11px;background:#0e2822;border-radius:6px;font:500 16px/1.35 system-ui;overflow-wrap:anywhere}
+#pv #pv-last b{font-size:18px;color:#fff}
+#pv #pv-last em{font:700 12px system-ui;letter-spacing:.07em;text-transform:uppercase;color:#ffe6a2}
+#pv #pv-last span{color:#e0eee7}
+@media(max-width:620px){#pv #pv-last{font-size:14px;gap:1px 8px;padding:5px 8px}#pv #pv-last span{flex-basis:100%}#pv #pv-last b{font-size:16px}}
 #pv #pv-points{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 10px;align-items:center;padding:10px 12px;background:#193a31;border:1px solid #43675a;border-radius:12px;margin:0 0 12px;font:600 15px system-ui}
 #pv #pv-points small{letter-spacing:0;text-align:right}
 #pv #pv-points small:first-child{text-align:left}
@@ -170,7 +176,7 @@ html:has(#pv[open]){overflow:hidden}
 @media(max-width:450px){#pv header{padding-inline:8px}#pv #pv-watch{max-width:42%;min-width:0}#pv header h2{font-size:17px}#pv #pv-exit{padding-inline:8px}}
 `;document.head.append(css);
 const dlg=document.createElement('dialog');dlg.id='pv';
-dlg.innerHTML=`<header><div><small>LEAGUECAST &nbsp; / &nbsp; WEEK 5</small><h2>Pine Valley</h2></div><select id="pv-watch" aria-label="Watch shots by player"></select><button id="pv-exit">Close</button></header><nav aria-label="Course hole">${holes.map(n=>'<button data-hole="'+n+'">'+n+'</button>').join('')}</nav><section><div><button id="pv-full">Full hole</button> <button id="pv-green">Green</button></div><button id="pv-follow">Follow play</button><div class="pv-zoom" role="group" aria-label="Map zoom"><button id="pv-minus" aria-label="Zoom out">−</button><span id="pv-level"></span><button id="pv-plus" aria-label="Zoom in">+</button><button id="pv-auto">Auto</button></div></section><div class="pv-replay" hidden><button id="pv-prev" aria-label="Previous shot">‹</button><button id="pv-play">Play hole</button><button id="pv-next" aria-label="Next shot">›</button><input type="range" id="pv-cursor" aria-label="Shot number" min="0" value="0"><span id="pv-count"></span></div><div class="pv-grid"><div class="pv-map"><div class="pv-lens"><img alt=""><span class="pv-old" hidden aria-hidden="true"><img alt=""></span><span class="pv-grass" hidden aria-hidden="true"><img alt=""></span><svg></svg></div></div><div><div id="pv-points" hidden></div><small id="pv-mid"></small><h2 id="pv-title"></h2><p id="pv-state" role="status"></p><div id="pv-recent"></div><div class="pv-log"></div></div></div>`;document.body.append(dlg);
+dlg.innerHTML=`<header><div><small>LEAGUECAST &nbsp; / &nbsp; WEEK 5</small><h2>Pine Valley</h2></div><select id="pv-watch" aria-label="Watch shots by player"></select><button id="pv-exit">Close</button><div id="pv-last" role="status" aria-atomic="true" hidden></div></header><nav aria-label="Course hole">${holes.map(n=>'<button data-hole="'+n+'">'+n+'</button>').join('')}</nav><section><div><button id="pv-full">Full hole</button> <button id="pv-green">Green</button></div><button id="pv-follow">Follow play</button><div class="pv-zoom" role="group" aria-label="Map zoom"><button id="pv-minus" aria-label="Zoom out">−</button><span id="pv-level"></span><button id="pv-plus" aria-label="Zoom in">+</button><button id="pv-auto">Auto</button></div></section><div class="pv-replay" hidden><button id="pv-prev" aria-label="Previous shot">‹</button><button id="pv-play">Play hole</button><button id="pv-next" aria-label="Next shot">›</button><input type="range" id="pv-cursor" aria-label="Shot number" min="0" value="0"><span id="pv-count"></span></div><div class="pv-grid"><div class="pv-map"><div class="pv-lens"><img alt=""><span class="pv-old" hidden aria-hidden="true"><img alt=""></span><span class="pv-grass" hidden aria-hidden="true"><img alt=""></span><svg></svg></div></div><div><div id="pv-points" hidden></div><small id="pv-mid"></small><h2 id="pv-title"></h2><p id="pv-state" role="status"></p><div id="pv-recent"></div><div class="pv-log"></div></div></div>`;document.body.append(dlg);
 const el=q=>dlg.querySelector(q);
 let preview=false,review=false,cursor=0,playback,available={};let match,h=2,green=false,follow=true,feed={shots:[]},session=0,timer,connection='';
 const label=id=>data.Players.find(p=>p.id===id)?.name||id;
@@ -298,32 +304,67 @@ function showMap(){
  }
 }
 let focusId=null,rewind=0,lastMotion;const savedPoints={"W5A-2": [[1, 3, 1, 3, 3, 1, 5, 2, 0], [2, 3, 3, 2, 4, 1, 1, 3, 5]], "W5B-2": [[2, 3, 2, 5, 3, 2, 4, 3, 4], [4, 4, 2, 4, 2, 0, 4, 2, 2]]};
+// Read the sheet independently of the shot timestamp. A score can arrive
+// after the last shot, including while a spectator is watching a replay.
+let scoreTimer,scoreStale=false;
+async function pollScores(token){
+ if(!dlg.open||session!==token||preview||review)return;
+ try{
+  const ok=await load();
+  if(session!==token||!dlg.open)return;
+  scoreStale=ok===false;
+ }catch{if(session!==token||!dlg.open)return;scoreStale=true}
+ scoreTimer=setTimeout(()=>pollScores(token),20000);
+ showStableford()
+}
+function playingShots(r){
+ const m=data.Matches.find(x=>x.id===match);
+ return m?LeagueExtras.competitionCap(r,m):NaN
+}
 function showStableford(){
  const board=el('#pv-points');
  board.hidden=true;
  if(preview)return;
- const pair=typeof model==='undefined'?null:model?.fixtures?.flatMap(f=>f.pairs).find(p=>p.id===match);
- if(pair&&pair.format!=='STABLEFORD')return;
+ const m=data.Matches.find(x=>x.id===match);
+ if(!m||League.formatFor(data,m)!=='STABLEFORD')return;
  const roster=data.Rounds.filter(r=>r.match===match);
  const index=holes.indexOf(h);
  if(index<0||roster.length!==4)return;
- let partial=false;
+ const layout=data.Holes.filter(x=>+x.week===+m.week);
+ const finished=new Map();
+ for(const s of feed.shots)finished.set(s.id+'/'+s.h,s);
+ let provisional=false,partial=false;
  const lines=['A','B'].map((side,i)=>{
-  const names=roster.filter(r=>r.side===side).map(r=>label(r.player)).join(' + ');
-  let values=savedPoints[match]||[];
-  values=values[i]||[];
-  if(pair?.complete)values=i===0?pair.a:pair.b;
-  else if(pair?.rounds&&pair.holes){
-   const partners=pair.rounds.filter(r=>r.side===side);
-   values=pair.holes.map((hole,j)=>!pair.allocationPending&&partners.length===2&&partners.every(r=>Number.isInteger(r.gross[j])&&r.gross[j]>0&&Number.isFinite(r.shots))?partners.reduce((total,r)=>total+League.stableford(r.gross[j]-League.strokes(r.shots,+hole.rank),+hole.par),0):null)
-  }
-  const played=values.slice(0,index+1).filter(Number.isFinite);
-  if(played.length!==index+1)partial=true;
-  const score=Number.isFinite(values[index])?values[index]:'—';
+  const team=roster.filter(r=>r.side===side);
+  const names=team.map(r=>label(r.player)).join(' + ');
+  const values=holes.slice(0,index+1).map((course,j)=>{
+   const hole=layout.find(x=>+x.courseHole===course);
+   const backup=review?savedPoints[match]?.[i]?.[j]:null;
+   if(!hole||!(+hole.par>0&&+hole.rank>=1&&+hole.rank<=9)||team.length!==2)return backup;
+   let total=0,pending=false;
+   for(const r of team){
+    const shots=playingShots(r);
+    if(!Number.isInteger(shots))return backup;
+    let gross=Number(r['h'+hole.hole]);
+    if(!Number.isInteger(gross)||gross<1||gross>30){
+     if(Number.isFinite(backup))return backup;
+     const last=finished.get(r.player+'/'+course);
+     if(!last?.done||last.pen||!Number.isInteger(+last.k)||+last.k<1||+last.k>30)return null;
+     gross=+last.k;pending=true
+    }
+    total+=League.stableford(gross-League.strokes(shots,+hole.rank),+hole.par)
+   }
+   if(pending)provisional=true;
+   return total
+  });
+  const played=values.filter(Number.isFinite);
+  if(played.length!==values.length)partial=true;
+  const score=values[index]??'…';
   const sum=played.length?played.reduce((a,b)=>a+b,0):'—';
   return '<b style="--team:'+(i?'#fa5759':'#579cff')+'">'+esc(names)+'</b><strong>'+esc(score)+'</strong><strong>'+esc(sum)+'</strong>'
  });
- board.innerHTML='<small>Stableford</small><small>Hole '+h+'</small><small>Total</small>'+lines.join('')+(partial?'<small>Totals include scored holes only</small>':'');
+ const note=[partial?'… Waiting for both scores on a hole':'',provisional?'Provisional until scores sync':'',scoreStale?'Score refresh delayed':''].filter(Boolean).join(' · ');
+ board.innerHTML='<small>Stableford</small><small>Hole '+esc(h)+'</small><small>Total</small>'+lines.join('')+(note?'<small>'+esc(note)+'</small>':'');
  board.hidden=false
 }
 function renderMap(){
@@ -497,6 +538,17 @@ function renderMap(){
   const name=n===1?'Hole in one':({'-3':'Albatross','-2':'Eagle','-1':'Birdie',0:'Par',1:'Bogey',2:'Double bogey',3:'Triple bogey',4:'Quadruple bogey'}[d]|| (Number.isFinite(d)?(d>0?'+':'')+d:'Holed'));
   return club+(s.confirmedMake||s.putt&&!s.gimme?' · Made putt':'')+' · '+name+' ('+n+')'
  };
+ const strip=el('#pv-last');
+ strip.hidden=preview||!latest;
+ if(!strip.hidden){
+  const tag=review||rewind?'Replay':follow?'Last shot':'Last on hole';
+  const title=label(latest.id)+' · Hole '+h+' · '+(latest.gimme?'Gimme':latest.putt?'Putt':'Shot')+' '+latest.k;
+  const distance=describe(latest).split(' · ').slice(1).filter(t=>t!=='Holed'&&(!latest.pen||!t.endsWith(' left')));
+  const line=[...distance,detail(latest)].join(' · ');
+  const html='<em>'+esc(tag)+'</em><b>'+esc(title)+'</b><span>'+esc(line)+'</span>';
+  strip.style.setProperty('--team',color(latest));
+  if(strip.innerHTML!==html)strip.innerHTML=html
+ }
  const inside=s=>!s.done&&!s.gimme&&Number.isFinite(s.r)&&s.r>=0&&s.r<=1.524&&(s.surface===5||s.surface==null&&s.putt);
  const card=s=>`<button type="button" class="pv-shot" aria-current="${s===latest}" data-replay="${(review?all:feed.shots).indexOf(s)+1}" style="--side:${color(s)}"><i>${s.gimme?'View':'↻ Replay'}</i>${esc(s.gimme?'Stroke '+s.k:describe(s))}<strong style="display:block;color:#ffe6a2;margin-top:5px">${esc(detail(s))}${inside(s)?' · Gimme range':''}</strong></button>`;
  const log=el('.pv-log'),top=log.scrollTop;
@@ -528,7 +580,7 @@ function renderMap(){
  log.innerHTML=[...players.values()].filter(visibleShot).sort((a,b)=>String(a.side).localeCompare(String(b.side))).map(p=>{
   const list=all.filter(s=>s.id===p.id),last=list.at(-1);
   const r=data.Rounds?.find(x=>x.match===match&&x.player===p.id);
-  const strokes=r&&info?.rank&&Number.isFinite(r.hcp)?Math.floor((r.hcp+9-info.rank)/9):0;
+  const strokes=r&&info?.rank&&Number.isFinite(playingShots(r))?League.strokes(playingShots(r),+info.rank):0;
   return `<div class="pv-player" style="--side:${color(p)}"><button type="button" class="pv-head" data-player="${esc(p.id)}" aria-expanded="${expandedPlayers.has(p.id)}"><b>${esc(label(p.id))}${strokes>0?' •'.repeat(Math.min(3,strokes)):strokes<0?' −1':''}</b><span>${esc(summary(last))}</span></button><div class="pv-history" ${expandedPlayers.has(p.id)?'':'hidden'}>${list.map(card).join('')||'<p>Waiting for first shot</p>'}</div></div>`
  }).join('');
  log.scrollTop=top;
@@ -608,7 +660,7 @@ dlg.onclick=e=>{
  }else green=b.id==='pv-green';
  renderMap()
 };
-dlg.onclose=()=>{endPan();pause();session++;clearTimeout(timer)};
+dlg.onclose=()=>{endPan();pause();session++;clearTimeout(timer);clearTimeout(scoreTimer)};
 const selector='.scorer-action[data-match^="W5"]';
 let statusKnown=false,courseReady=false,checkingMaps=false;
 async function checkMaps(){
@@ -639,7 +691,7 @@ function install(){
  btn.className=cls;btn.dataset.matchId=id;
  const caption=before?'Preview Course':final?'Review Match':'Follow Live';
  if(btn.textContent!==caption)btn.textContent=caption;
- btn.onclick=()=>{expandedPlayers.clear();zoomKey='';manualZoom=null;preview=before;focusId=null;rewind=0;review=final;cursor=0;match=id;setupWatch();h=2;green=false;follow=true;feed={shots:[]};connection=preview?'Course preview':'Checking shot feed…';dlg.showModal();dlg.scrollTop=0;el('.pv-grid>div:last-child').scrollTop=0;renderMap();session++;if(!preview)refresh(session)};
+ btn.onclick=()=>{expandedPlayers.clear();zoomKey='';manualZoom=null;preview=before;focusId=null;rewind=0;review=final;cursor=0;match=id;setupWatch();h=2;green=false;follow=true;feed={shots:[]};scoreStale=false;connection=preview?'Course preview':'Checking shot feed…';dlg.showModal();dlg.scrollTop=0;el('.pv-grid>div:last-child').scrollTop=0;renderMap();session++;if(!preview)refresh(session);if(!preview&&!review)pollScores(session)};
  })
 }
 let pending=false,checked=0;

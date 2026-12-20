@@ -31,19 +31,34 @@ function alphabeticHandicaps(rows){
  const first=h=>display(h).split(/\s+/)[0];
  return [...rows].sort((a,b)=>first(a).localeCompare(first(b),'en',{sensitivity:'base'})||display(a).localeCompare(display(b),'en',{sensitivity:'base'})||String(a.player).localeCompare(String(b.player)));
 }
-function playingLabel(full){
- if(full==null||String(full).trim()===''||!Number.isFinite(Number(full)))return '—';
- return handicapLabel(League.round(Number(full)*90/100));
+// Preserve explicit decisions and binding movement limits. Otherwise retain
+// the full precision of the selected differentials through the allowance.
+// The historical reference only identifies a constrained saved value.
+// Never subtract it from the differential used for the 90% display.
+function playingBasis(full,calc,zero,locked){
+ if(full==null||String(full).trim()===''||!Number.isFinite(Number(full)))return null;
+ const target=LeagueExtras.handicapTarget(calc,zero);
+ return !locked&&target===Number(full)&&Number.isFinite(calc?.base)?calc.base:Number(full);
+}
+function currentPlayingBasis(h,value){
+ const last=h?.steps?.at(-1);
+ return playingBasis(value,h?.calculation,h?.zeroReference,
+  data.baselinePending||!h?.approved||last?.type==='override'||last?.frozen);
+}
+function playingLabel(basis){
+ if(basis==null)return '—';
+ const adjusted=basis*90/100;
+ return handicapLabel(League.round(adjusted+Math.sign(adjusted)*1e-10));
 }
 function handicapHistory(h){
  if(!h)return '<p class="note">Score history is not available yet.</p>';
- const calc=h.calculation,selected=new Set(calc?.selected||[]),target=LeagueExtras.handicapTarget(calc,h.zeroReference),manual=h.steps.filter(r=>r.type==='override'&&!String(r.id).startsWith('five-seven-transition-'));
- return `<div class="table-wrap"><table><thead><tr><th>Round</th><th>Differential</th><th>Counts</th></tr></thead><tbody>${h.window.map((r,i)=>`<tr><td>${esc(r.season)} · Week ${esc(r.week)}</td><td>${decimal(r.adjusted)}</td><td>${calc?.held?'—':selected.has(i)?'Yes':'No'}</td></tr>`).join('')}</tbody></table></div><p class="handicap-math">${calc&&!calc.held?`Best ${calc.keptCount} of ${calc.count}: (${h.window.filter((r,i)=>selected.has(i)).map(r=>decimal(r.adjusted)).join(' + ')}) ÷ ${calc.keptCount} = <strong>${decimal(calc.base)}</strong>.<br>${h.zeroReference?'Apply the historical adjustment and round':'Round the average'}: <strong>${esc(handicapLabel(target))}</strong>.`:'Starting handicap is held until three eligible rounds are finalized, unless manually adjusted.'}</p>${manual.length?`<h4>Admin adjustments</h4>${manual.map(r=>`<p>After Week ${esc(r.week)}: ${esc(handicapLabel(r.before))} → ${esc(handicapLabel(r.after))} · ${esc(r.reason)}</p>`).join('')}`:''}${upcomingHandicapSection(h)}`;
+ const calc=h.calculation,selected=new Set(calc?.selected||[]),manual=h.steps.filter(r=>r.type==='override'&&!String(r.id).startsWith('five-seven-transition-'));
+ return `<div class="table-wrap"><table><thead><tr><th>Round</th><th>Differential</th><th>Counts</th></tr></thead><tbody>${h.window.map((r,i)=>`<tr><td>${esc(r.season)} · Week ${esc(r.week)}</td><td>${decimal(r.adjusted)}</td><td>${calc?.held?'—':selected.has(i)?'Yes':'No'}</td></tr>`).join('')}</tbody></table></div><p class="handicap-math">${calc&&!calc.held?`Best ${calc.keptCount} of ${calc.count}: (${h.window.filter((r,i)=>selected.has(i)).map(r=>decimal(r.adjusted)).join(' + ')}) ÷ ${calc.keptCount} = <strong>${decimal(calc.base)}</strong>.<br>`:'Starting handicap is held until three eligible rounds are finalized, unless manually adjusted.'}</p>${manual.length?`<h4>Admin adjustments</h4>${manual.map(r=>`<p>After Week ${esc(r.week)}: ${esc(handicapLabel(r.before))} → ${esc(handicapLabel(r.after))} · ${esc(r.reason)}</p>`).join('')}`:''}${upcomingHandicapSection(h)}`;
 }
 function handicapView(){return teams();}
 function teamHandicaps(){
  const hh=LeagueExtras.handicaps(data);
- return heading('Teams / Handicaps','Playing handicaps · 90% allowance from Week 5')+`${data.baselinePending?'<div class="notice">History changes await admin approval. Saved handicaps remain in use.</div>':''}<div class="grid teams-handicaps">${data.Teams.map(t=>`<section class="card"><h3>${team(t.id)}</h3>${data.Players.filter(p=>p.team===t.id).sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{const h=hh.find(h=>h.player===p.id),value=data.baselinePending?p.hcp:h?.current??p.hcp,mark=String(h?.tee).toLowerCase()==='forward'?'▼':String(h?.tee).toLowerCase()==='back'?'▲':'';return `<article class="team-player"><div class="team-player-name"><strong>${esc(p.name)}</strong><span class="player-handicap" aria-label="90% playing handicap ${esc(playingLabel(value))}">${esc(playingLabel(value))}${mark}</span></div><details class="player-history" data-player-history="${esc(p.id)}"><summary>Score history & calculation</summary><p>Full handicap ${esc(handicapLabel(value))} × 90% → <strong>${esc(playingLabel(value))} playing</strong> after rounding</p>${handicapHistory(h)}</details></article>`;}).join('')||'<p>Roster to be announced.</p>'}</section>`).join('')}</div><p class="note">▲ Back tees · ▼ Forward tees · Unmarked = middle tees. Best ball and singles subtract the lowest playing handicap in the match. A plus handicap, such as +1, gives a stroke back. Weekly changes are limited to two down or two up. Saved match handicaps remain fixed on the scorecards.</p>`;
+ return heading('Teams / Handicaps','Playing handicaps · 90% allowance from Week 5')+`${data.baselinePending?'<div class="notice">History changes await admin approval. Saved handicaps remain in use.</div>':''}<div class="grid teams-handicaps">${data.Teams.map(t=>`<section class="card"><h3>${team(t.id)}</h3>${data.Players.filter(p=>p.team===t.id).sort((a,b)=>a.name.localeCompare(b.name)).map(p=>{const h=hh.find(h=>h.player===p.id),value=data.baselinePending?p.hcp:h?.current??p.hcp,basis=currentPlayingBasis(h,value),mark=String(h?.tee).toLowerCase()==='forward'?'▼':String(h?.tee).toLowerCase()==='back'?'▲':'';return `<article class="team-player"><div class="team-player-name"><strong>${esc(p.name)}</strong><span class="player-handicap" aria-label="90% playing handicap ${esc(playingLabel(basis))}">${esc(playingLabel(basis))}${mark}</span></div><details class="player-history" data-player-history="${esc(p.id)}"><summary>Score history & calculation</summary><p>${basis==null?'No handicap available':basis===Number(value)&&h?.calculation?.base!==basis?'Saved or limited handicap':'Differential basis'} ${decimal(basis)} × 90% → <strong>${esc(playingLabel(basis))} playing</strong> after rounding</p>${handicapHistory(h)}</details></article>`;}).join('')||'<p>Roster to be announced.</p>'}</section>`).join('')}</div><p class="note">▲ Back tees · ▼ Forward tees · Unmarked = middle tees. Best ball and singles subtract the lowest playing handicap in the match. A plus handicap, such as +1, gives a stroke back. Weekly changes are limited to two down or two up. Saved match handicaps remain fixed on the scorecards.</p>`;
 }
 
 function upcomingHandicapSteps(h){
@@ -58,10 +73,11 @@ function upcomingHandicapSteps(h){
   const calc=LeagueExtras.index(window.map(x=>x.adjusted)),before=current,frozen=r.week>10&&String(c.resumePlayoffUpdates).toLowerCase()!=='true';
   current=LeagueExtras.nextHandicap(current,calc,r.week>=5?0:Number(c.zeroReference),frozen,r.week>=Number(c.twoStrokeFromWeek||Infinity)?2:1);
   if(String(c.allowPlusHandicaps).toLowerCase()!=='true'||r.week<Number(c.plusHandicapsFromWeek||1))current=Math.max(0,current);
-  return {round:r,window:[...window],calc,before,after:current,frozen,zero};
+  const basis=playingBasis(current,calc,r.week>=5?0:Number(c.zeroReference),frozen);
+  return {basis,round:r,window:[...window],calc,before,after:current,frozen,zero};
  });
 }
 function upcomingHandicapSection(h){
  const steps=upcomingHandicapSteps(h);if(!steps.length)return '';
- return `<section class="upcoming-handicap"><h4>Upcoming handicap estimate</h4>${steps.map(s=>{const kept=new Set(s.calc?.selected||[]),r=s.round;return `<p><strong>New round · Week ${esc(r.week)}</strong><br>Gross ${esc(r.gross)} · Score to par ${r.raw>0?'+':''}${esc(r.raw)} · Estimated differential ${decimal(r.raw)}</p>${s.calc.held?'<p>Fewer than three eligible rounds: keep the current handicap.</p>':`<p>Best ${s.calc.keptCount} of ${s.calc.count}: (${s.window.filter((r,i)=>kept.has(i)).map(r=>decimal(r.adjusted)).join(' + ')}) ÷ ${s.calc.keptCount} = <strong>${decimal(s.calc.base)}</strong>.<br>Round the average, then apply the weekly movement limit of two down or two up${s.frozen?' and the playoff handicap freeze':''}.</p>`}<p>Estimated next playing handicap (90%): <strong>${esc(playingLabel(s.after))}</strong> <span class="note">(current: ${esc(playingLabel(h.current))} · projected full handicap: ${esc(handicapLabel(s.after))})</span></p>`;}).join('')}<p class="note">Preview only: new rounds assume zero course-difficulty adjustment. The final weekly adjustment may change this estimate. Current and saved match handicaps do not change here.</p></section>`;
+ return `<section class="upcoming-handicap"><h4>Upcoming handicap estimate</h4>${steps.map(s=>{const kept=new Set(s.calc?.selected||[]),r=s.round;return `<p><strong>New round · Week ${esc(r.week)}</strong><br>Gross ${esc(r.gross)} · Score to par ${r.raw>0?'+':''}${esc(r.raw)} · Estimated differential ${decimal(r.raw)}</p>${s.calc.held?'<p>Fewer than three eligible rounds: keep the current handicap.</p>':`<p>Best ${s.calc.keptCount} of ${s.calc.count}: (${s.window.filter((r,i)=>kept.has(i)).map(r=>decimal(r.adjusted)).join(' + ')}) ÷ ${s.calc.keptCount} = <strong>${decimal(s.calc.base)}</strong>.<br>Apply 90% before rounding. Weekly movement is limited to two strokes${s.frozen?' and the playoff handicap freeze':''}.</p>`}<p>Estimated next playing handicap (90%): <strong>${esc(playingLabel(s.basis))}</strong> <span class="note">(current: ${esc(playingLabel(currentPlayingBasis(h,h.current)))} · basis: ${decimal(s.basis)} × 90%)</span></p>`;}).join('')}<p class="note">Preview only: new rounds assume zero course-difficulty adjustment. The final weekly adjustment may change this estimate. Current and saved match handicaps do not change here.</p></section>`;
 }

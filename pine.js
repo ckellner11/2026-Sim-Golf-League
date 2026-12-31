@@ -160,6 +160,12 @@ html:has(#pv[open]){overflow:hidden}
  #pv nav{padding:7px 6px;gap:3px}
 }
 #pv header{height:auto;max-width:none;width:100%;min-width:0}
+#pv.diagram .pv-lens{background-color:#173c35;background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);background-size:10% 5.7143%}
+#pv.diagram .pv-lens>img{display:none}
+#pv.no-map .pv-grid{grid-template-columns:minmax(0,1fr);max-width:850px}
+#pv.no-map .pv-grid>div:last-child{grid-column:1/-1}
+#pv header>div:first-child{min-width:0;flex:1}
+#pv header h2{overflow-wrap:anywhere}
 #pv #pv-last{flex:1 0 100%;min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;border-left:5px solid var(--team);padding:7px 11px;background:#0e2822;border-radius:6px;font:500 16px/1.35 system-ui;overflow-wrap:anywhere}
 #pv #pv-last b{font-size:18px;color:#fff}
 #pv #pv-last em{font:700 12px system-ui;letter-spacing:.07em;text-transform:uppercase;color:#ffe6a2}
@@ -299,7 +305,7 @@ function lens(proj,latest,rows,size,inset){
 let explicit=false,resume=false;
 function showMap(){
  if(window.matchMedia?.('(max-width:620px)').matches){
-  const target=review?el('.pv-replay'):el('.pv-map');
+  const target=review?el('.pv-replay'):dlg.classList.contains('no-map')?el('#pv-points'):el('.pv-map');
   dlg.scrollTop+=target.getBoundingClientRect().top-el('header').getBoundingClientRect().bottom-5;
  }
 }
@@ -317,16 +323,99 @@ async function pollScores(token){
  scoreTimer=setTimeout(()=>pollScores(token),20000);
  showStableford()
 }
+let viewerWeek=5,pack=null;
+const pineHoles=holes.slice();
+function actualHole(o){return +(o.courseHole||o.hole)}
+function layoutFor(w){return data.Holes.filter(o=>+o.week===w).sort((a,b)=>a.hole-b.hole)}
+function configure(m){
+ viewerWeek=+m.week;pack=packs.get(viewerWeek)||null;
+ const weekInfo=data.Weeks.find(w=>+w.week===viewerWeek);
+ holes.splice(0,holes.length,...layoutFor(viewerWeek).map(actualHole));
+ el('header small').textContent='LEAGUECAST / WEEK '+viewerWeek;
+ el('header h2').textContent=weekInfo?.course||'Week '+viewerWeek;
+ el('nav').innerHTML=holes.map(n=>'<button data-hole="'+esc(n)+'">'+esc(n)+'</button>').join('');
+ h=holes[0];
+}
+// Fit recorded coordinates to a neutral field, with the opening shot pointing up.
+// No cup or gimme ring until a recorded finish locates the hole.
+function diagram(rows,size){
+ const first=rows.find(s=>s.a&&s.c&&Math.hypot(s.c[0]-s.a[0],s.c[2]-s.a[2])>.05);
+ if(!first)return null;
+ const dx=first.c[0]-first.a[0],dz=first.c[2]-first.a[2],l=Math.hypot(dx,dz);
+ const rotate=p=>{
+  const x=p[0]-first.a[0],z=p[2]-first.a[2];
+  return [(x*dz-z*dx)/l,-(x*dx+z*dz)/l]
+ };
+ const pts=rows.flatMap(s=>[s.a,s.b,s.c,s.drop]).filter(Boolean).map(rotate);
+ const bounds=[0,1].map(i=>[Math.min(...pts.map(p=>p[i])),Math.max(...pts.map(p=>p[i]))]);
+ const scale=Math.min(...size.map((n,i)=>.76*n/Math.max(3,bounds[i][1]-bounds[i][0])));
+ const proj=p=>rotate(p).map((v,i)=>size[i]/2+scale*(v-(bounds[i][0]+bounds[i][1])/2));
+ const end=rows.find(s=>s.done&&s.c&&!s.gimme&&!s.pen&&!s.confirmedMake);
+ proj.pin=proj(end?end.c:rows.at(-1).c||first.c);proj.unknown=!end;
+ return proj
+}
+const packs=new Map(),requested=new Set();
+function prepareMaps(w){
+ if(!(w>5)||requested.has(w))return;
+ requested.add(w);
+ fetch('league-maps/week-'+w+'.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(p=>{
+  if(!p||p.week!==w||!p.holes)return;
+  for(const [n,a] of Object.entries(p.holes)){
+   if(!a||!['size','tee','pin','start','cup'].every(k=>Array.isArray(a[k])&&a[k].length===(['start','cup'].includes(k)?3:2)&&a[k].every(Number.isFinite))||!a.size.every(x=>x>0)||!transform(a.start,a.cup,a.tee,a.pin))delete p.holes[n]
+  }
+  packs.set(w,p);
+  if(dlg.open&&viewerWeek===w){pack=p;renderMap()}
+  install()
+ }).catch(()=>{})
+}
+function matchBoard(m,board){
+ const roster=data.Rounds.filter(r=>r.match===match);
+ const n=League.formatFor(data,m)==='SINGLES'?1:2;
+ const sides=['A','B'].map(side=>roster.filter(r=>r.side===side));
+ if(sides.some(team=>team.length!==n))return;
+ let lead=0,through=0,finish='',current=[],pending=false;
+ const cards=layoutFor(+m.week);
+ for(const hole of cards.slice(0,holes.indexOf(h)+1)){
+  const course=actualHole(hole);
+  let provisional=false;
+  const net=sides.map(team=>Math.min(...team.map(r=>{
+   let gross=+r['h'+hole.hole];
+   if(!Number.isInteger(gross)||gross<1||gross>30){
+    const last=feed.shots.filter(s=>s.h===course&&s.id===r.player).at(-1);
+    if(!last?.done||last.pen||!(last.k>0&&last.k<=30))return NaN;
+    gross=+last.k;provisional=true
+   }
+   return gross-League.strokes(playingShots(r),+hole.rank)
+  })));
+  if(!net.every(Number.isFinite))break;
+  pending ||= provisional;
+  if(course===h)current=net;
+  through++;
+  lead+=Math.sign(net[1]-net[0]);
+  const left=cards.length-through;
+  if(Math.abs(lead)>left){finish=left?Math.abs(lead)+'&'+left:Math.abs(lead)+' UP';break}
+ }
+ const lines=sides.map((team,i)=>{
+  const margin=i?-lead:lead;
+  const status=finish?(margin>0?finish:''):!margin?'AS':Math.abs(margin)+(margin>0?' UP':' DN');
+  return '<b style="--team:'+(i?'#fa5759':'#579cff')+'">'+esc(team.map(r=>label(r.player)).join(' + '))+'</b><strong>'+esc(current[i]??'…')+'</strong><strong>'+esc(status)+'</strong>'
+ });
+ board.innerHTML='<small>'+(n===1?'Singles':'Best ball')+'</small><small>Net · '+esc(h)+'</small><small>'+(finish?'Result':'Thru '+through)+'</small>'+lines.join('')+(pending||scoreStale?'<small>'+(pending?'Provisional until scores sync':'Score refresh delayed')+'</small>':'');
+ board.hidden=false
+}
+
 function playingShots(r){
  const m=data.Matches.find(x=>x.id===match);
- return m?LeagueExtras.competitionCap(r,m):NaN
+ if(!m)return NaN;
+ const cap=LeagueExtras.competitionCap(r,m);
+ return League.formatFor(data,m)==='STABLEFORD'?cap:cap-Math.min(...data.Rounds.filter(v=>v.match===match).map(v=>LeagueExtras.competitionCap(v,m)))
 }
 function showStableford(){
  const board=el('#pv-points');
  board.hidden=true;
  if(preview)return;
  const m=data.Matches.find(x=>x.id===match);
- if(!m||League.formatFor(data,m)!=='STABLEFORD')return;
+ if(!m)return;if(League.formatFor(data,m)!=='STABLEFORD')return matchBoard(m,board);
  const roster=data.Rounds.filter(r=>r.match===match);
  const index=holes.indexOf(h);
  if(index<0||roster.length!==4)return;
@@ -338,7 +427,7 @@ function showStableford(){
   const team=roster.filter(r=>r.side===side);
   const names=team.map(r=>label(r.player)).join(' + ');
   const values=holes.slice(0,index+1).map((course,j)=>{
-   const hole=layout.find(x=>+x.courseHole===course);
+   const hole=layout.find(x=>actualHole(x)===course);
    const backup=review?savedPoints[match]?.[i]?.[j]:null;
    if(!hole||!(+hole.par>0&&+hole.rank>=1&&+hole.rank<=9)||team.length!==2)return backup;
    let total=0,pending=false;
@@ -369,8 +458,17 @@ function showStableford(){
 }
 function renderMap(){
  showStableford();
- const all=holeShots(),rows=review?all.slice(0,cursor):feed.shots.slice(0,rewind||undefined).filter(s=>s.h===h&&visibleShot(s)),latest=rows.at(-1),m=maps[h],size=m[green?3:0];
- const inset=green&&h===2;
+ const all=holeShots(),rows=review?all.slice(0,cursor):feed.shots.slice(0,rewind||undefined).filter(s=>s.h===h&&visibleShot(s)),latest=rows.at(-1);
+ const pine=viewerWeek===5,asset=(!pine&&pack&&(!feed.course||pack.course===feed.course))?pack.holes[h]:null;
+ const drawing=!pine&&!asset?diagram(rows,[400,700]):null;
+ const mapped=!!(pine||asset||drawing);
+ dlg.classList.toggle('diagram',!!drawing);
+ el('.pv-lens').style.aspectRatio=drawing?'4/7':'';
+ const m=pine?maps[h]:null,size=pine?m[green?3:0]:asset?.size||[400,700];
+ dlg.classList.toggle('no-map',!mapped);
+ el('.pv-map').hidden=!mapped;
+ el('#pv-full').hidden=el('#pv-green').hidden=el('.pv-zoom').hidden=!mapped;
+ const inset=pine&&green&&h===2;
  const changing=zoomKey===h+'/'+!green;
  const smooth=!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
  const lensEl=el('.pv-lens'),oldTransform=lensEl.style.transform;
@@ -395,7 +493,15 @@ function renderMap(){
  el('.pv-map').style.transform=inset?'scale(.78) translateX(13%)':'';
  el('svg').style.overflow=inset?'visible':'hidden';
  const image=el('img'),url='pine/'+h+'-'+(green?'green':'hole')+'.png';
- if(image.getAttribute('src')!==url){
+ if(!pine){
+  el('.pv-grass').hidden=el('.pv-old').hidden=true;
+  if(asset){
+   const src='league-maps/w'+viewerWeek+'-'+h+'.png';
+   image.onerror=()=>{if(pack?.holes[h]===asset){delete pack.holes[h];renderMap()}};
+   if(image.getAttribute('src')!==src)image.src=src
+  }
+ }else if(image.getAttribute('src')!==url){
+  image.onerror=null;
   el('.pv-grass').hidden=true;
   image.src=url;
   if(green){
@@ -415,22 +521,30 @@ function renderMap(){
  image.alt='Pine Valley hole '+h+(green?' green':' full hole');
  for(const b of dlg.querySelectorAll('button[data-hole]'))b.setAttribute('aria-pressed',+b.dataset.hole===h);
  for(const [id,flag] of [['full',!green],['green',green],['follow',follow]])el('#pv-'+id).setAttribute('aria-pressed',flag);
- const par=data.Holes.find(x=>+x.week===5&&+x.courseHole===h)?.par;
+ const par=data.Holes.find(x=>+x.week===viewerWeek&&actualHole(x)===h)?.par;
  el('#pv-title').textContent='Hole '+h+(par?' · Par '+par:'');
  el('#pv-mid').textContent=match+'  /  '+(green?'GREEN':'FULL HOLE');
  el('#pv-state').textContent=connection;
- const proj=calibration(h,green,rows,feed),svg=el('svg');svg.setAttribute('viewBox','0 0 '+size.join(' '));svg.replaceChildren();
+ const proj=pine?calibration(h,green,rows,feed):asset?transform(asset.start,asset.cup,asset.tee,asset.pin):drawing;
+ if(asset&&proj)proj.pin=asset.pin;
+ if(!pine)el('#pv-mid').textContent=match+(drawing?' / Shot diagram':proj?' / '+(green?'Green zoom':'Full hole'):' / Shot log');
+ const svg=el('svg');svg.setAttribute('viewBox','0 0 '+size.join(' '));svg.replaceChildren();
  const node=(tag,attrs)=>{const o=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in attrs)o.setAttribute(k,attrs[k]);svg.append(o);return o};
  if(changing)lensEl.style.transition='';
  placeLabels=null;
  const zoom=lens(proj,latest,rows,size,inset);
+ if(!pine&&proj&&green&&!manualZoom){
+  const p=proj.pin,q=latest?.c?proj(latest.c):p;
+  const span=Math.max(...size.map((n,i)=>Math.abs(p[i]-q[i])/n));
+  lensState.auto=[Math.max(1,Math.min(3,.65/Math.max(.01,span))),...size.map((n,i)=>(p[i]+q[i])/2/n)];applyLens()
+ }
  if(lensEl.style.transition==='none'){lensEl.getBoundingClientRect();lensEl.style.transition=''}
  const settle=smooth&&(changing||oldTransform!==lensEl.style.transform)?360:0;
  const scale=size[0]/390/Math.sqrt(zoom);
  const points=rows.filter(s=>s.a&&s.c&&!s.gimme&&(s===latest||(!green&&!s.putt)));
  const color=s=>s.side==='A'?'#1265ea':'#de283a';
  if(proj){
-  if(green){
+  if(green&&!proj.unknown){
    const a=proj([0,0,0]),b=proj([1,0,0]),radius=1.524*Math.hypot(a[0]-b[0],a[1]-b[1]);
    node('circle',{cx:proj.pin[0],cy:proj.pin[1],r:radius,fill:'#ffffff26',stroke:'#ffffff','stroke-width':1.6*scale,'stroke-dasharray':4*scale+' '+3*scale})
   }
@@ -525,7 +639,7 @@ function renderMap(){
   if(movingBall)svg.append(movingBall);
 
  }
- if(proj){const [cx,cy]=proj.pin;
+ if(proj&&!proj.unknown){const [cx,cy]=proj.pin;
  node('circle',{cx,cy,r:8*scale,fill:'#fff9dc',stroke:'#142523','stroke-width':2*scale});
  node('path',{d:`M${cx} ${cy}v${-32*scale}l${22*scale} ${7*scale}l${-22*scale} ${7*scale}`,fill:'#ef3333',stroke:'#15271d','stroke-width':1.7*scale});
  }
@@ -554,6 +668,10 @@ function renderMap(){
  const log=el('.pv-log'),top=log.scrollTop;
  if(preview){
   el('.pv-log').replaceChildren();
+  if(!pine){
+   el('#pv-recent').textContent=asset?'Capture tee · '+Math.round(length(asset.start,asset.cup)/.9144)+' yd':'Map unavailable for this hole';
+   return
+  }
   el('#pv-recent').textContent='Black, White and Yellow tee distances to the Saturday pin';
   const v=anchors[h];
   for(const tee of ['Black','White','Yellow']){
@@ -566,7 +684,7 @@ function renderMap(){
  const players=new Map();
  for(const r of data.Rounds||[])if(r.match===match&&r.player)players.set(r.player,{id:r.player,side:r.side});
  for(const s of feed.shots)players.set(s.id,s);
- const info=data.Holes.find(x=>+x.week===5&&+x.courseHole===h);
+ const info=data.Holes.find(x=>+x.week===viewerWeek&&actualHole(x)===h);
  const summary=s=>{
   if(!s)return 'Waiting';
   if(s.pen)return s.pen+' · +1 penalty · Next '+(s.k+2);
@@ -576,7 +694,7 @@ function renderMap(){
   const result=({'-2':'eagle','-1':'birdie',0:'par',1:'bogey',2:'double bogey'})[+s.k+1-par];
   return (s.surface===5?'Putting':'Hitting')+(result?' for '+result:' shot '+(+s.k+1))
  };
- el('#pv-recent').textContent=latest?.pen?label(latest.id)+' · '+latest.pen+' · +1 penalty':green&&proj?'Dashed circle · 5 ft gimme range':'';
+ el('#pv-recent').textContent=latest?.pen?label(latest.id)+' · '+latest.pen+' · +1 penalty':green&&proj&&!proj.unknown?'Dashed circle · 5 ft gimme range':'';
  log.innerHTML=[...players.values()].filter(visibleShot).sort((a,b)=>String(a.side).localeCompare(String(b.side))).map(p=>{
   const list=all.filter(s=>s.id===p.id),last=list.at(-1);
   const r=data.Rounds?.find(x=>x.match===match&&x.player===p.id);
@@ -584,6 +702,7 @@ function renderMap(){
   return `<div class="pv-player" style="--side:${color(p)}"><button type="button" class="pv-head" data-player="${esc(p.id)}" aria-expanded="${expandedPlayers.has(p.id)}"><b>${esc(label(p.id))}${strokes>0?' •'.repeat(Math.min(3,strokes)):strokes<0?' −1':''}</b><span>${esc(summary(last))}</span></button><div class="pv-history" ${expandedPlayers.has(p.id)?'':'hidden'}>${list.map(card).join('')||'<p>Waiting for first shot</p>'}</div></div>`
  }).join('');
  log.scrollTop=top;
+ if(!mapped&&!latest&&!review&&!watched)el('#pv-state').textContent=connection;
  if(watched&&!latest)el('#pv-state').textContent=all.length?'Play '+label(watched)+'’s shots':'Waiting for '+label(watched);else if(review)el('#pv-state').textContent=latest?label(latest.id)+' · '+describe(latest):all.length?'Choose a shot or play this hole':connection;
 
  if(rewind)el('#pv-state').textContent='Replaying a previous shot · Return to live to catch up';
@@ -601,9 +720,9 @@ async function refresh(token){
  if(!review&&feed.updated&&feed.updated===d.updated&&!connection.startsWith('Shot feed unavailable')){timer=setTimeout(()=>refresh(token),12000);return}
  if(follow)focusId=null;feed={...d,shots:penalties(d.shots.filter(s=>holes.includes(s.h)),match)};
  connection=d.updated?'Last shot update '+new Date(d.updated).toLocaleTimeString():'Waiting for the first shot.';
- if(review)connection='Match replay';if(follow)followPlay()
- }catch{if(session!==token)return;connection='Shot feed unavailable. Maps are still available.'}
- renderMap();if(!review||!feed.shots.length)timer=setTimeout(()=>refresh(token),12000)
+ if(review)connection=feed.shots.length?'Match replay':'Scorecard only · No recorded shots available';if(follow)followPlay()
+ }catch{if(session!==token)return;connection='Shot feed unavailable. Showing saved scores.'}
+ renderMap();if(!review||connection.startsWith("Shot feed unavailable"))timer=setTimeout(()=>refresh(token),12000)
 }
 
 function pause(keep=false){
@@ -661,13 +780,13 @@ dlg.onclick=e=>{
  renderMap()
 };
 dlg.onclose=()=>{endPan();pause();session++;clearTimeout(timer);clearTimeout(scoreTimer)};
-const selector='.scorer-action[data-match^="W5"]';
+const selector='.scorer-action[data-match]';
 let statusKnown=false,courseReady=false,checkingMaps=false;
 async function checkMaps(){
- if(checkingMaps||courseReady||!document.querySelector(selector))return;
+ if(checkingMaps||courseReady||!document.querySelector('.scorer-action[data-match^="W5"]'))return;
  checkingMaps=true;
  try{
-  await Promise.all(holes.flatMap(h=>['hole','green'].map(async type=>{
+  await Promise.all(pineHoles.flatMap(h=>['hole','green'].map(async type=>{
    const img=new Image();img.src='pine/'+h+'-'+type+'.png';await img.decode();
    const size=maps[h][type==='green'?3:0];
    if(!anchors[h]?.Saturday||img.naturalWidth!==size[0]||img.naturalHeight!==size[1])throw Error('Incomplete maps')
@@ -678,25 +797,52 @@ async function checkMaps(){
 function install(){
  checkMaps();
  document.querySelectorAll(selector).forEach(div=>{
- const id=div.dataset.match;
+ const id=div.dataset.match,game=data.Matches.find(x=>x.id===id);
+ if(!game||+game.week<5||!['STABLEFORD','BEST_BALL','SINGLES'].includes(League.formatFor(data,game)))return;
+ const layout=layoutFor(+game.week);
+ if(layout.length!==9||new Set(layout.map(actualHole)).size!==9||layout.some(o=>!Number.isInteger(actualHole(o))||actualHole(o)<1||actualHole(o)>18))return;
  let btn=div.previousElementSibling?.classList.contains('pv-launch')?div.previousElementSibling:null;
  const final=!!div.closest('.schedule-match')?.querySelector('.badge-final');
- const before=!available[id]&&!(final&&Object.hasOwn(recovered,id));
- const started=data.Rounds?.some(r=>r.match===id&&holes.some((_,i)=>+r['h'+(i+1)]>0));
- const valid=/^W5[AB]-[12]$/.test(id)&&holes.every((n,i)=>data.Holes.some(o=>+o.week===5&&+o.hole===i+1&&+o.courseHole===n));
- if(before&&(!statusKnown||!courseReady||!valid||started||final)){btn?.remove();return}
+ 
+ const started=data.Rounds?.some(r=>r.match===id&&layout.some((_,i)=>+r['h'+(i+1)]>0));
+ const before=!started&&!available[id]&&!(final&&Object.hasOwn(recovered,id));
+ prepareMaps(+game.week);
+ const valid=+game.week!==5?layout.every(o=>packs.get(+game.week)?.holes[actualHole(o)]):/^W5[AB]-[12]$/.test(id)&&pineHoles.every((n,i)=>data.Holes.some(o=>+o.week===5&&+o.hole===i+1&&+o.courseHole===n));
+ if(before&&(!statusKnown||(+game.week===5&&!courseReady)||!valid||started||final)){btn?.remove();return}
  if(!btn){btn=document.createElement('button');div.before(btn)}
  const cls='pv-launch '+(before?'preview':final?'review':'live');
- if(btn.className===cls&&btn.dataset.matchId===id)return;
+ 
  btn.className=cls;btn.dataset.matchId=id;
- const caption=before?'Preview Course':final?'Review Match':'Follow Live';
+ const caption=final&&!available[id]&&!Object.hasOwn(recovered,id)?'Review scores':before?'Preview Course':final?'Review Match':'Follow Live';
  if(btn.textContent!==caption)btn.textContent=caption;
- btn.onclick=()=>{expandedPlayers.clear();zoomKey='';manualZoom=null;preview=before;focusId=null;rewind=0;review=final;cursor=0;match=id;setupWatch();h=2;green=false;follow=true;feed={shots:[]};scoreStale=false;connection=preview?'Course preview':'Checking shot feed…';dlg.showModal();dlg.scrollTop=0;el('.pv-grid>div:last-child').scrollTop=0;renderMap();session++;if(!preview)refresh(session);if(!preview&&!review)pollScores(session)};
+ btn.onclick=()=>{expandedPlayers.clear();zoomKey='';manualZoom=null;preview=before;focusId=null;rewind=0;review=final;cursor=0;match=id;configure(game);if(final&&!available[id]&&!Object.hasOwn(recovered,id))h=holes.at(-1);setupWatch();green=false;follow=true;feed={shots:[]};scoreStale=false;connection=preview?'Course preview':'Checking shot feed…';dlg.showModal();dlg.scrollTop=0;el('.pv-grid>div:last-child').scrollTop=0;renderMap();session++;prepareMaps(viewerWeek);if(!preview)refresh(session);if(!preview&&!review)pollScores(session)};
  })
 }
+let scrambleTimer;
+function scrambleScores(){
+ const root=document.querySelector('.schedule-scramble-results');
+ clearTimeout(scrambleTimer);
+ if(!root||typeof week==='undefined')return;
+ const layout=layoutFor(+week),cards=(data.Scramble||[]).filter(r=>+r.week===+week);
+ if(!cards.length||layout.length!==9)return;
+ const rows=cards.map(r=>{
+  const done=layout.filter(o=>+r['h'+o.hole]>0);
+  const total=done.reduce((a,o)=>a+Number(r['h'+o.hole]),0);
+  const diff=total-done.reduce((a,o)=>a+Number(o.par),0);
+  return {name:data.Teams.find(t=>t.id===r.team)?.name||r.team,count:done.length,total,diff}
+ });
+ if(rows.every(r=>r.count===9))return;
+ if(rows.some(r=>r.count)&&!root.querySelector('.cast-scramble')){
+  const box=document.createElement('div');box.className='cast-scramble table-wrap';
+  box.innerHTML='<table><caption>Live scramble · gross scores</caption><thead><tr><th>Team</th><th>Played</th><th>Gross</th><th>To par</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+r.count+'</td><td>'+(r.total||'—')+'</td><td>'+esc(!r.count?'—':r.diff===0?'E':r.diff>0?'+'+r.diff:r.diff)+'</td></tr>').join('')+'</tbody></table>';
+  root.prepend(box)
+ }
+ if(!document.hidden)scrambleTimer=setTimeout(()=>{if(root.isConnected&&!document.hidden)load()},13000)
+}
+
 let pending=false,checked=0;
 async function check(){
- install();
+ scrambleScores();install();
  if(pending||document.hidden||!document.querySelector(selector)||Date.now()-checked<12000)return;
  checked=Date.now();pending=true;
  try{

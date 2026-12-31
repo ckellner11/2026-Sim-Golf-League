@@ -368,18 +368,47 @@ function diagram(rows,size){
  return proj
 }
 const packs=new Map(),requested=new Set();
+let mapKey='';
+const cloudWeeks=new Set();
+async function readMap(w,pic=''){
+ const response=await fetch('https://bpzkmbqolfqkotzhebmx.supabase.co/rest/v1/rpc/lc_map_read',{
+ method:'POST',headers:{apikey:mapKey,'Content-Type':'application/json'},body:JSON.stringify({w,pic}),signal:AbortSignal.timeout(18000)});
+ if(!response.ok)throw Error('Map unavailable');
+ return response.json()
+}
+function mapPhoto(w,p,n,asset,isGreen){
+ if(!p.cloud)return 'league-maps/w'+w+'-'+n+(isGreen?'g':'')+(p.jpeg?'.jpg':'.png');
+ if(!asset.loading&&!asset.photo){
+  asset.loading=true;
+  readMap(w,String(n)+(isGreen?'g':'')).then(value=>{
+   if(typeof value!=='string'||!value.startsWith('/9j/')||value.length>1400000)throw Error();
+   asset.photo='data:image/jpeg;base64,'+value
+  }).catch(()=>{if(isGreen)delete p.holes[n].green;else delete p.holes[n]})
+  .finally(()=>{if(dlg.open&&pack===p&&h===n)renderMap()})
+ }
+ return asset.photo
+}
+function useMaps(w,p,cloud){
+ if(!p||p.week!==w||!p.holes||(!cloud&&packs.get(w)?.cloud))return;
+ const valid=a=>a&&['size','tee','pin','start','cup'].every(k=>Array.isArray(a[k])&&a[k].length=== (['start','cup'].includes(k)?3:2)&&a[k].every(Number.isFinite))&&a.size.every(x=>x>0)&&transform(a.start,a.cup,a.tee,a.pin);
+ for(const [n,a] of Object.entries(p.holes)){
+  if(!valid(a)){delete p.holes[n];continue}
+  if(!valid(a.green))delete a.green
+ }
+ if(!Object.keys(p.holes).length)return;
+ p.cloud=cloud;packs.set(w,p);
+ if(dlg.open&&viewerWeek===w){pack=p;renderMap()}
+ install()
+}
 function prepareMaps(w){
- if(!(w>5)||requested.has(w))return;
+ if(!(w>5))return;
+ if(mapKey&&!cloudWeeks.has(w)){
+  cloudWeeks.add(w);
+  readMap(w).then(p=>useMaps(w,p,true)).catch(()=>setTimeout(()=>cloudWeeks.delete(w),30000))
+ }
+ if(requested.has(w))return;
  requested.add(w);
- fetch('league-maps/week-'+w+'.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(p=>{
-  if(!p||p.week!==w||!p.holes)return;
-  for(const [n,a] of Object.entries(p.holes)){
-   if(!a||!['size','tee','pin','start','cup'].every(k=>Array.isArray(a[k])&&a[k].length===(['start','cup'].includes(k)?3:2)&&a[k].every(Number.isFinite))||!a.size.every(x=>x>0)||!transform(a.start,a.cup,a.tee,a.pin))delete p.holes[n]
-  }
-  packs.set(w,p);
-  if(dlg.open&&viewerWeek===w){pack=p;renderMap()}
-  install()
- }).catch(()=>{})
+ fetch('league-maps/week-'+w+'.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(p=>useMaps(w,p,false)).catch(()=>{})
 }
 function matchBoard(m,board){
  const roster=data.Rounds.filter(r=>r.match===match);
@@ -472,11 +501,12 @@ function showStableford(){
 function renderMap(){
  showStableford();
  const all=holeShots(),rows=review?all.slice(0,cursor):feed.shots.slice(0,rewind||undefined).filter(s=>s.h===h&&visibleShot(s)),latest=rows.at(-1);
- const pine=viewerWeek===5,asset=(!pine&&pack&&(!feed.course||[pack.course,...(Array.isArray(pack.aliases)?pack.aliases:[])].some(v=>typeof v==='string'&&v.toLowerCase()===String(feed.course).toLowerCase())))?pack.holes[h]:null;
+ const pine=viewerWeek===5,baseMap=(!pine&&pack&&(!feed.course||[pack.course,...(Array.isArray(pack.aliases)?pack.aliases:[])].some(v=>typeof v==='string'&&v.toLowerCase()===String(feed.course).toLowerCase())))?pack.holes[h]:null;
+ const native=!!(green&&baseMap?.green),asset=native?baseMap.green:baseMap;
  const drawing=!pine&&!asset?diagram(review?feed.shots.filter(s=>s.h===h):rows,[400,700]):null;
  const mapped=!!(pine||asset||drawing);
  dlg.classList.toggle('diagram',!!drawing);
- el('.pv-lens').style.aspectRatio=drawing?'4/7':'';
+ el('.pv-lens').style.aspectRatio=drawing?'4/7':asset?asset.size.join('/') :'';
  const m=pine?maps[h]:null,size=pine?m[green?3:0]:asset?.size||[400,700];
  dlg.classList.toggle('no-map',!mapped);
  el('.pv-map').hidden=!mapped;
@@ -506,12 +536,14 @@ function renderMap(){
  el('.pv-map').style.transform=inset?'scale(.78) translateX(13%)':'';
  el('svg').style.overflow=inset?'visible':'hidden';
  const image=el('img'),url='pine/'+h+'-'+(green?'green':'hole')+'.png';
+ if(pine)image.style.visibility='';
  if(!pine){
   el('.pv-grass').hidden=el('.pv-old').hidden=true;
   if(asset){
-   const src='league-maps/w'+viewerWeek+'-'+h+'.png';
-   image.onerror=()=>{if(pack?.holes[h]===asset){delete pack.holes[h];renderMap()}};
-   if(image.getAttribute('src')!==src)image.src=src
+   const src=mapPhoto(viewerWeek,pack,h,asset,native),n=h,p=pack;
+   image.onerror=()=>{if(p.holes[n]===baseMap){if(native)delete baseMap.green;else delete p.holes[n];if(pack===p&&h===n)renderMap()}};
+   if(!src){image.onerror=null;image.removeAttribute('src');image.style.visibility='hidden'}
+   else{image.style.visibility='';if(image.getAttribute('src')!==src)image.src=src}
   }
  }else if(image.getAttribute('src')!==url){
   image.onerror=null;
@@ -531,7 +563,7 @@ function renderMap(){
  el('#pv-cursor').max=all.length||1;el('#pv-cursor').value=cursor;
  el('#pv-count').textContent='Hole '+h+' · '+cursor+' / '+all.length;
  el('#pv-prev').disabled=!cursor;el('#pv-next').disabled=cursor>=all.length;el('#pv-play').disabled=!all.length;el('#pv-cursor').disabled=!all.length;
- image.alt='Pine Valley hole '+h+(green?' green':' full hole');
+ image.alt=(pine?'Pine Valley':'Course')+' hole '+h+(green?' green':' full hole');
  for(const b of dlg.querySelectorAll('button[data-hole]'))b.setAttribute('aria-pressed',+b.dataset.hole===h);
  for(const [id,flag] of [['full',!green],['green',green],['follow',follow]])el('#pv-'+id).setAttribute('aria-pressed',flag);
  const par=data.Holes.find(x=>+x.week===viewerWeek&&actualHole(x)===h)?.par;
@@ -540,13 +572,13 @@ function renderMap(){
  el('#pv-state').textContent=connection;
  const proj=pine?calibration(h,green,rows,feed):asset?transform(asset.start,asset.cup,asset.tee,asset.pin):drawing;
  if(asset&&proj)proj.pin=asset.pin;
- if(!pine)el('#pv-mid').textContent=match+(drawing?' / Shot diagram':proj?' / '+(green?'Green zoom':'Full hole'):' / Shot log');
+ if(!pine)el('#pv-mid').textContent=match+(drawing?' / Shot diagram':proj?' / '+(native?'Green':green?'Green zoom':'Full hole'):' / Shot log');
  const svg=el('svg');svg.setAttribute('viewBox','0 0 '+size.join(' '));svg.replaceChildren();
  const node=(tag,attrs)=>{const o=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in attrs)o.setAttribute(k,attrs[k]);svg.append(o);return o};
  if(changing)lensEl.style.transition='';
  placeLabels=null;
  const zoom=lens(proj,latest,rows,size,inset);
- if(!pine&&proj&&green&&!manualZoom){
+ if(!pine&&!native&&proj&&green&&!manualZoom){
   const p=proj.pin,q=latest?.c?proj(latest.c):p;
   const span=Math.max(...size.map((n,i)=>Math.abs(p[i]-q[i])/n));
   lensState.auto=[Math.max(1,Math.min(3,.65/Math.max(.01,span))),...size.map((n,i)=>(p[i]+q[i])/2/n)];applyLens()
@@ -860,7 +892,7 @@ async function check(){
  checked=Date.now();pending=true;
  try{
  const res=await fetch(window.LEAGUE_CONFIG.endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action:'syncPineRead',match:'status'}),signal:AbortSignal.timeout(15000)});
- const d=await res.json();if(d.ok&&d.matches){statusKnown=true;statusKnown=true;available=d.matches;install()}
+ const d=await res.json();if(d.ok&&d.matches){if(typeof d.mapKey==='string'&&d.mapKey.startsWith('sb_publishable_'))mapKey=d.mapKey;statusKnown=true;available=d.matches;install()}
  }catch{}finally{pending=false}
 }
 new MutationObserver(check).observe(document.getElementById('view'),{childList:true,subtree:true});
